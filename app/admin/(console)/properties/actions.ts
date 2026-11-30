@@ -278,6 +278,20 @@ async function createLotsUnderMaster(
 }
 
 /** Apply parsed KML geometry to a property (shared by create + Corners tab). */
+/**
+ * Default bilingual corner name (Alton, Nov 2026): every corner is born
+ * "Corner N" / "Esquina N" instead of blank, so the Content tab and buyer
+ * HUD carry real text from day one. Existing wording always wins.
+ */
+function defaultCornerName(
+  n: number,
+  existing?: { en?: unknown; es?: unknown } | null,
+): { en: string; es: string } {
+  const en = typeof existing?.en === "string" ? existing.en.trim() : "";
+  const es = typeof existing?.es === "string" ? existing.es.trim() : "";
+  return { en: en || `Corner ${n}`, es: es || `Esquina ${n}` };
+}
+
 async function applyParsedKml(
   supabase: Awaited<ReturnType<typeof createClient>>,
   propertyId: string,
@@ -329,6 +343,7 @@ async function applyParsedKml(
       n: i + 1,
       lat: p.lat,
       lng: p.lng,
+      name: defaultCornerName(i + 1),
     })),
   );
   if (insError) return { ok: false, message: insError.message };
@@ -424,7 +439,9 @@ export async function moveEntrance(
         n: i + 1,
         lat: p.lat,
         lng: p.lng,
-        name: old?.name ?? { en: "", es: "" },
+        // A renumbered corner keeps its wording; blanks get the new default
+        // for the NEW position.
+        name: defaultCornerName(i + 1, old?.name as { en?: string; es?: string } | null),
         stake: old?.stake ?? { en: "", es: "" },
         approach_photo: old?.approach_photo ?? null,
         stake_photo: old?.stake_photo ?? null,
@@ -606,6 +623,7 @@ export async function placeTestLot(
       n: i + 1,
       lat: p.lat,
       lng: p.lng,
+      name: defaultCornerName(i + 1),
     })),
   );
   if (insError) return { ok: false, message: insError.message };
@@ -844,7 +862,7 @@ export async function duplicateProperty(
         n: c.n,
         lat: c.lat,
         lng: c.lng,
-        name: c.name as never,
+        name: defaultCornerName(c.n, c.name as { en?: string; es?: string } | null),
         stake: c.stake as never,
         locked: false,
       })),
