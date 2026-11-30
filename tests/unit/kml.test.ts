@@ -76,6 +76,42 @@ describe("kmlTextFromUpload (KMZ support)", () => {
   });
 });
 
+describe("CAD plat KMZ (layer folders, tract polygon + lot-line LineStrings)", () => {
+  // The FM 1504 final plat: CAD layers exported as folders. TEXT is 31
+  // letter-outline polygons, FLATWORK/ESMT/UTIL/ADJOINER are drafting
+  // noise, and the lots exist only as 11-BOUNDARY line work whose lot
+  // lines end ON the tract ring mid-edge (T-junctions), not at shared
+  // vertices. The import must yield the 8 platted lots — nothing else.
+  const kmz = readFileSync(join(__dirname, "../../data/fm1504_cad_plat.kmz"));
+
+  it("recovers the 8 platted lots and none of the drafting noise", () => {
+    const xml = kmlTextFromUpload(new Uint8Array(kmz), "final.kmz");
+    const multi = parseKmlMulti(xml);
+    expect(multi.polygons.length).toBe(8);
+
+    const acres = multi.polygons.map((poly) => {
+      expect(poly.ring[0]).toEqual(poly.ring[poly.ring.length - 1]); // closed
+      const lat0 = (poly.ring[0]!.lat * Math.PI) / 180;
+      let s = 0;
+      for (let i = 0; i < poly.ring.length - 1; i++) {
+        const p = poly.ring[i]!;
+        const q = poly.ring[i + 1]!;
+        s += p.lng * Math.cos(lat0) * q.lat - q.lng * Math.cos(lat0) * p.lat;
+      }
+      return (Math.abs(s / 2) * 364567 * 364567) / 43560;
+    });
+    // Every face is a plausible acreage lot (letter glyphs are square feet).
+    for (const a of acres) {
+      expect(a).toBeGreaterThan(9);
+      expect(a).toBeLessThan(23);
+    }
+    // The lots tile the 103.9-acre tract.
+    const total = acres.reduce((x, y) => x + y, 0);
+    expect(total).toBeGreaterThan(102.5);
+    expect(total).toBeLessThan(104.5);
+  });
+});
+
 describe("deed-plot KMZ (survey line work, no Polygon)", () => {
   const kmz = readFileSync(join(__dirname, "../../data/broussard_road.kmz"));
 
