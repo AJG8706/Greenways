@@ -34,6 +34,9 @@ export type WalkConfig = {
   linkToken: string | null;
   /** Browser key for the Google satellite mini-map; drawn fallback when null. */
   googleKey: string | null;
+  /** Mapbox public token: satellite backdrop for the drawn mini-map, so the
+   * map never degrades to bare dots when Google fails in the field. */
+  mapboxToken: string | null;
   /**
    * Approved walkthrough clips (guardrail #3: only status='approved' assets
    * ever reach a buyer), as signed URLs. Null slots simply don't play —

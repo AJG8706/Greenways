@@ -16,6 +16,7 @@ export function GoogleMiniMap({
   apiKey,
   corners,
   buyer,
+  headingDeg,
   trackedId,
   foundIds,
   distanceFt,
@@ -24,6 +25,8 @@ export function GoogleMiniMap({
   apiKey: string;
   corners: WalkCorner[];
   buyer: LatLng | null;
+  /** True heading in degrees (0 = north) for the direction wedge. */
+  headingDeg: number | null;
   trackedId: string;
   foundIds: ReadonlySet<string>;
   distanceFt: number | null;
@@ -56,6 +59,11 @@ export function GoogleMiniMap({
           disableDefaultUI: true,
           gestureHandling: "greedy",
           keyboardShortcuts: false,
+          // North-locked, always: no 45° imagery auto-rotation, no rotate
+          // gestures — up on the map is north on the ground.
+          heading: 0,
+          tilt: 0,
+          rotateControl: false,
         });
         mapRef.current = map;
 
@@ -146,16 +154,32 @@ export function GoogleMiniMap({
           map,
           clickable: false,
           zIndex: 4,
-          icon: {
-            path: google.maps.SymbolPath.CIRCLE,
-            scale: 8,
-            fillColor: "#8DBA5E",
-            fillOpacity: 1,
-            strokeColor: "#F5F3E9",
-            strokeWeight: 3,
-          },
         });
       }
+      // Google-Maps-style dot: a heading wedge on top of the circle whenever
+      // we have a compass/course reading (the map is north-locked, so the
+      // wedge's rotation IS the true heading).
+      buyerMarkerRef.current.setIcon(
+        headingDeg === null
+          ? {
+              path: google.maps.SymbolPath.CIRCLE,
+              scale: 8,
+              fillColor: "#8DBA5E",
+              fillOpacity: 1,
+              strokeColor: "#F5F3E9",
+              strokeWeight: 3,
+            }
+          : {
+              // circle + wedge in one path (unit space, scaled ×8)
+              path: "M 0,-2.4 L 0.9,-1.1 A 1.45,1.45 0 1 1 -0.9,-1.1 Z",
+              scale: 8,
+              rotation: headingDeg,
+              fillColor: "#8DBA5E",
+              fillOpacity: 1,
+              strokeColor: "#F5F3E9",
+              strokeWeight: 3,
+            },
+      );
       buyerMarkerRef.current.setPosition(buyer);
 
       if (!guideRef.current) {
@@ -199,7 +223,7 @@ export function GoogleMiniMap({
       focus.forEach((p) => fit.extend(p));
       map.fitBounds(fit, 56);
     }
-  }, [ready, buyer, trackedId, corners]);
+  }, [ready, buyer, headingDeg, trackedId, corners]);
 
   if (offline || failed) return <>{fallback}</>;
 
