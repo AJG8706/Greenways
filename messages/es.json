@@ -185,6 +185,7 @@
     "hint": "Tu teléfono te guía a cada estaca de esquina. Sin app, sin cuenta."
   },
   "map": {
-    "lineNote": "Las líneas conectan las estacas de las esquinas en forma directa — el límite real entre esquinas puede ser curvo."
+    "lineNote": "Las líneas conectan las estacas de las esquinas en forma directa — el límite real entre esquinas puede ser curvo.",
+    "recenter": "Centrar"
   }
 }

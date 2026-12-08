@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { mapboxStaticUrl, mercatorFrame } from "@/lib/geo/static-map";
+import { gestureFrame, mapboxStaticUrl, mercatorFrame, mercatorFrameAt } from "@/lib/geo/static-map";
 import { distanceFt, makeProjection } from "@/lib/geo/project";
 
 // A ~1000 × 1000 ft square at FM 1504's latitude.
@@ -66,5 +66,37 @@ describe("mapboxStaticUrl", () => {
     expect(url).toContain(`,${frame.zoom}/400x400@2x`);
     expect(url).toContain("access_token=pk.test");
     expect(url).toContain("logo=false");
+  });
+});
+
+describe("gestureFrame", () => {
+  const frame = mercatorFrame(SQUARE, 400, 48);
+
+  it("a pure pan keeps the zoom and shifts the center", () => {
+    const g = gestureFrame(frame.center, frame.zoom, 400, { x: 200, y: 200 }, { x: 260, y: 150 }, 1);
+    expect(g.zoom).toBe(frame.zoom);
+    const after = mercatorFrameAt(g.center, g.zoom, 400);
+    // The ground point that was at (200,200) is now at (260,150).
+    const s = after.toScreen(frame.center);
+    expect(s.x).toBeCloseTo(260, 0);
+    expect(s.y).toBeCloseTo(150, 0);
+  });
+
+  it("a pinch keeps the ground point under the fingers anchored", () => {
+    const g = gestureFrame(frame.center, frame.zoom, 400, { x: 120, y: 300 }, { x: 120, y: 300 }, 2);
+    expect(g.zoom).toBeCloseTo(frame.zoom + 1, 3);
+    const corner = SQUARE[0]!;
+    const before = frame.toScreen(corner);
+    // Find the ground point that sat at (120,300) before: invert via a probe —
+    // use the corner that we know, scaled around the anchor.
+    const after = mercatorFrameAt(g.center, g.zoom, 400);
+    const now = after.toScreen(corner);
+    expect(now.x).toBeCloseTo(120 + (before.x - 120) * 2, 0);
+    expect(now.y).toBeCloseTo(300 + (before.y - 300) * 2, 0);
+  });
+
+  it("clamps zoom at the Mapbox ceiling", () => {
+    const g = gestureFrame(frame.center, 19.8, 400, { x: 200, y: 200 }, { x: 200, y: 200 }, 8);
+    expect(g.zoom).toBe(20);
   });
 });

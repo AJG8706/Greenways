@@ -40,6 +40,11 @@ export function GoogleMiniMap({
   const cornerMarkersRef = useRef<google.maps.Marker[]>([]);
   const [failed, setFailed] = useState(false);
   const [ready, setReady] = useState(false);
+  // Once the buyer pinches or drags, the map is theirs: auto-reframing
+  // pauses until they tap Recenter.
+  const [userLocked, setUserLocked] = useState(false);
+  const userLockedRef = useRef(false);
+  const fittingRef = useRef(false);
 
   const offline = typeof navigator !== "undefined" && navigator.onLine === false;
 
@@ -66,6 +71,16 @@ export function GoogleMiniMap({
           rotateControl: false,
         });
         mapRef.current = map;
+
+        const lock = () => {
+          if (userLockedRef.current) return;
+          userLockedRef.current = true;
+          setUserLocked(true);
+        };
+        map.addListener("dragstart", lock);
+        map.addListener("zoom_changed", () => {
+          if (!fittingRef.current) lock();
+        });
 
         const path = corners.map((c) => ({ lat: c.lat, lng: c.lng }));
         overlays.push(
@@ -199,7 +214,9 @@ export function GoogleMiniMap({
       guideRef.current.setPath([buyer, trackedPos]);
     }
 
-    // Frame buyer + tracked; re-fit only when either nears the edge (12%).
+    // Frame buyer + tracked; re-fit only when either nears the edge (12%),
+    // and never while the buyer has taken the wheel (pinch/drag).
+    if (userLockedRef.current) return;
     const focus = buyer ? [buyer, trackedPos] : [trackedPos];
     const bounds = map.getBounds();
     const needsFit =
@@ -221,9 +238,15 @@ export function GoogleMiniMap({
     if (needsFit) {
       const fit = new google.maps.LatLngBounds();
       focus.forEach((p) => fit.extend(p));
+      fittingRef.current = true;
       map.fitBounds(fit, 56);
+      // zoom_changed from this programmatic fit arrives async — give it a
+      // beat before gestures count as user input again.
+      window.setTimeout(() => {
+        fittingRef.current = false;
+      }, 600);
     }
-  }, [ready, buyer, headingDeg, trackedId, corners]);
+  }, [ready, buyer, headingDeg, trackedId, corners, userLocked]);
 
   if (offline || failed) return <>{fallback}</>;
 
@@ -237,6 +260,20 @@ export function GoogleMiniMap({
       <span className="hud-chip absolute" style={{ left: 8, top: 8, minHeight: 28, background: "var(--gw-pine-2)" }}>
         N
       </span>
+      {userLocked ? (
+        <button
+          type="button"
+          className="hud-chip absolute"
+          style={{ right: 8, top: 8, background: "var(--gw-pine-2)" }}
+          onClick={() => {
+            userLockedRef.current = false;
+            setUserLocked(false);
+          }}
+          data-testid="map-recenter"
+        >
+          ⌖ {t("map.recenter")}
+        </button>
+      ) : null}
       <span className="hud-chip num absolute" style={{ right: 8, bottom: 8, background: "var(--gw-pine-2)" }}>
         {distanceFt ?? "—"} {t("common.ft")} {t("hud.away")}
       </span>

@@ -512,6 +512,7 @@
     "hint": "Your phone guides you to every corner stake. No app, no account."
   },
   "map": {
-    "lineNote": "Lines connect the corner stakes directly — the actual boundary between corners may curve."
+    "lineNote": "Lines connect the corner stakes directly — the actual boundary between corners may curve.",
+    "recenter": "Recenter"
   }
 }

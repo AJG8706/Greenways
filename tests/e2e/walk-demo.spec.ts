@@ -114,6 +114,15 @@ test("map mode shows the lot line, pins and distance badge", async ({ page }) =>
   await expect(page.getByTestId("hud-arrow")).toBeVisible();
   await page.getByTestId("toggle-map").click();
   await expect(page.getByTestId("mini-map")).toBeVisible();
+
+  // Zoomable: a wheel/pinch takes the frame over and offers Recenter,
+  // which hands the view back to auto-follow.
+  await page.getByTestId("mini-map").hover();
+  await page.mouse.wheel(0, -400);
+  await expect(page.getByTestId("map-recenter")).toBeVisible();
+  await page.getByTestId("map-recenter").click();
+  await expect(page.getByTestId("map-recenter")).toHaveCount(0);
+
   await page.getByTestId("toggle-map").click();
   await expect(page.getByTestId("hud-arrow")).toBeVisible();
 });
