@@ -115,13 +115,21 @@ export function gestureFrame(
  * Mapbox Static Images URL for exactly the window `mercatorFrame` maps —
  * satellite backdrop, retina, no baked-in logo (attribution is rendered by
  * the caller, as Mapbox's terms ask when auto attribution is off).
+ *
+ * ZOOM CONVENTION: this module's frame math uses classic 256px-tile zooms
+ * (ground resolution = 156543·cos(lat)/2^z m/px). The Styles Static Images
+ * API takes Mapbox-GL zooms, which are 512px-tile based and render one
+ * level "closer" for the same number — so the request sends zoom − 1, or
+ * the imagery comes back 2× magnified under the overlay and the corner
+ * pins drift off the ground as you zoom.
  */
 export function mapboxStaticUrl(token: string, frame: MapFrame, viewPx: number): string {
   const lng = frame.center.lng.toFixed(6);
   const lat = frame.center.lat.toFixed(6);
+  const glZoom = Math.round(Math.min(22, Math.max(0, frame.zoom - 1)) * 1e4) / 1e4;
   return (
     `https://api.mapbox.com/styles/v1/mapbox/satellite-v9/static/` +
-    `${lng},${lat},${frame.zoom}/${viewPx}x${viewPx}@2x` +
+    `${lng},${lat},${glZoom}/${viewPx}x${viewPx}@2x` +
     `?access_token=${encodeURIComponent(token)}&logo=false&attribution=false`
   );
 }

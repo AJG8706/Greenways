@@ -63,9 +63,19 @@ describe("mapboxStaticUrl", () => {
     const frame = mercatorFrame(SQUARE, 400, 48);
     const url = mapboxStaticUrl("pk.test", frame, 400);
     expect(url).toContain("mapbox/satellite-v9/static/");
-    expect(url).toContain(`,${frame.zoom}/400x400@2x`);
     expect(url).toContain("access_token=pk.test");
     expect(url).toContain("logo=false");
+  });
+
+  it("translates 256px-tile frame zoom to the API's 512px-tile (GL) zoom", () => {
+    // Static Images zooms are Mapbox-GL (512px-tile) based: one level
+    // "closer" than this module's classic 256px math, so the request must
+    // carry frame.zoom − 1 for the imagery to cover the overlay's window.
+    const frame = mercatorFrame(SQUARE, 400, 48);
+    const url = mapboxStaticUrl("pk.test", frame, 400);
+    const glZoom = Math.round((frame.zoom - 1) * 1e4) / 1e4;
+    expect(url).toContain(`,${glZoom}/400x400@2x`);
+    expect(url).not.toContain(`,${frame.zoom}/400x400@2x`);
   });
 });
 
