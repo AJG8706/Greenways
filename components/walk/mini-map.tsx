@@ -3,10 +3,12 @@
 import { useEffect, useMemo, useRef, useState } from "react";
 import { useLocale, useTranslations } from "next-intl";
 import {
+  fromWorld,
   gestureFrame,
   mapboxStaticUrl,
   mercatorFrame,
   mercatorFrameAt,
+  toWorld,
   type MapFrame,
 } from "@/lib/geo/static-map";
 import type { LatLng, PointFt } from "@/lib/geo/types";
@@ -113,15 +115,24 @@ export function MiniMap({
       { x: endPx.x * k, y: endPx.y * k },
       scale,
     );
-    // Never zoom far below the lot view, and never lose the lot entirely.
+    // Never zoom far below the lot view, and never lose the lot entirely:
+    // instead of dropping a runaway pan (which snapped the view back), pull
+    // the center in just enough to keep the lot within reach.
     next.zoom = Math.max(next.zoom, autoRef.current.zoom - 1.5);
     const check = mercatorFrameAt(next.center, next.zoom, VIEW);
     const lotAt = check.toScreen(autoRef.current.center);
-    if (Math.abs(lotAt.x - VIEW / 2) > VIEW * 1.4 || Math.abs(lotAt.y - VIEW / 2) > VIEW * 1.4) {
-      return; // panned off into nowhere — ignore
+    const limit = VIEW * 1.2;
+    const offX = lotAt.x - VIEW / 2;
+    const offY = lotAt.y - VIEW / 2;
+    const pullX = Math.min(Math.max(offX, -limit), limit) - offX;
+    const pullY = Math.min(Math.max(offY, -limit), limit) - offY;
+    if (pullX !== 0 || pullY !== 0) {
+      const pxPerWorld = 256 * Math.pow(2, next.zoom);
+      const w = toWorld(next.center);
+      next.center = fromWorld({ x: w.x - pullX / pxPerWorld, y: w.y - pullY / pxPerWorld });
     }
     // Back near the automatic view = hand the frame back to auto-follow.
-    const autoAt = check.toScreen(autoRef.current.center);
+    const autoAt = mercatorFrameAt(next.center, next.zoom, VIEW).toScreen(autoRef.current.center);
     if (
       Math.abs(next.zoom - autoRef.current.zoom) < 0.05 &&
       Math.hypot(autoAt.x - VIEW / 2, autoAt.y - VIEW / 2) < 24
@@ -184,7 +195,12 @@ export function MiniMap({
     };
     const dist =
       pts.length >= 2 ? Math.hypot(pts[0]!.x - pts[1]!.x, pts[0]!.y - pts[1]!.y) : null;
-    const s = g.dist && dist ? dist / g.dist : 1;
+    // Clamp the LIVE scale to the same zoom limits the commit enforces, so
+    // what's under the fingers is what lands when they lift.
+    const raw = g.dist && dist ? dist / g.dist : 1;
+    const sMin = Math.pow(2, autoRef.current.zoom - 1.5 - g.zoom);
+    const sMax = Math.pow(2, 20 - g.zoom);
+    const s = Math.min(Math.max(raw, sMin), sMax);
     setLive({ ox: g.mid.x, oy: g.mid.y, dx: mid.x - g.mid.x, dy: mid.y - g.mid.y, s });
   };
   const onPointerEnd = (e: React.PointerEvent) => {
