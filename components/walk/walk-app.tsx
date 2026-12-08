@@ -119,6 +119,10 @@ export function WalkApp({ config }: { config: WalkConfig }) {
   const [distances, setDistances] = useState<ReadonlyMap<string, number>>(new Map());
   const [distFeet, setDistFeet] = useState<number | null>(null);
   const [rotation, setRotation] = useState(0);
+  // Heading for the mini-map's direction wedge: throttled copy of
+  // machine.headingDeg, so 60 Hz compass events don't re-render the map.
+  const [headingDegState, setHeadingDegState] = useState<number | null>(null);
+  const headingPushRef = useRef<{ t: number; v: number | null }>({ t: 0, v: null });
   const [statusKey, setStatusKey] = useState<string | null>(null);
   const [buyerPoint, setBuyerPoint] = useState<PointFt | null>(null);
   const [arrivalFor, setArrivalFor] = useState<string | null>(null);
@@ -193,6 +197,24 @@ export function WalkApp({ config }: { config: WalkConfig }) {
     );
   }, []);
 
+  const pushHeading = useCallback(() => {
+    const m = machine.current;
+    const last = headingPushRef.current;
+    const now = Date.now();
+    if (m.headingDeg === null) {
+      if (last.v !== null) {
+        last.v = null;
+        setHeadingDegState(null);
+      }
+      return;
+    }
+    if (last.v === null || (now - last.t >= 200 && Math.abs(normalize(m.headingDeg - last.v)) >= 2)) {
+      last.t = now;
+      last.v = m.headingDeg;
+      setHeadingDegState(m.headingDeg);
+    }
+  }, []);
+
   const updateArrow = useCallback(() => {
     const m = machine.current;
     const target = trackedRef.current ? geo.cornerLocal.get(trackedRef.current) : null;
@@ -254,6 +276,7 @@ export function WalkApp({ config }: { config: WalkConfig }) {
       // Course-mode heading from GPS while moving (§8).
       if (m.courseMode && f.courseDeg !== null) {
         m.headingDeg = stepHeading(m.headingDeg, f.courseDeg);
+        pushHeading();
       }
 
       // First good fix: track the nearest unfound corner (§5).
@@ -347,7 +370,7 @@ export function WalkApp({ config }: { config: WalkConfig }) {
       updateArrow();
       updateStatus();
     },
-    [config, geo, track, updateArrow, updateStatus],
+    [config, geo, track, pushHeading, updateArrow, updateStatus],
   );
 
   const onHeading = useCallback(
@@ -361,10 +384,11 @@ export function WalkApp({ config }: { config: WalkConfig }) {
         loggerRef.current?.log("compass_unreliable");
       }
       m.headingDeg = stepHeading(m.headingDeg, normalize(deg));
+      pushHeading();
       updateArrow();
       updateStatus();
     },
-    [updateArrow, updateStatus],
+    [pushHeading, updateArrow, updateStatus],
   );
 
   const startSource = useCallback(() => {
@@ -677,27 +701,30 @@ export function WalkApp({ config }: { config: WalkConfig }) {
               apiKey={config.googleKey}
               corners={config.corners}
               buyer={buyerPoint ? geo.proj.fromLocal(buyerPoint) : null}
+              headingDeg={headingDegState}
               trackedId={trackedCorner.id}
               foundIds={foundIds}
               distanceFt={distFeet}
               fallback={
                 <MiniMap
-                  ringLocal={geo.ringLocal}
                   corners={config.corners}
-                  cornerLocal={geo.cornerLocal}
                   buyer={buyerPoint}
+                  fromLocal={geo.proj.fromLocal}
+                  headingDeg={headingDegState}
                   trackedId={trackedCorner.id}
                   foundIds={foundIds}
                   distanceFt={distFeet}
+                  mapboxToken={config.mapboxToken}
                 />
               }
             />
           ) : (
             <MiniMap
-              ringLocal={geo.ringLocal}
               corners={config.corners}
-              cornerLocal={geo.cornerLocal}
               buyer={buyerPoint}
+              fromLocal={geo.proj.fromLocal}
+              headingDeg={headingDegState}
+              mapboxToken={config.mapboxToken}
               trackedId={trackedCorner.id}
               foundIds={foundIds}
               distanceFt={distFeet}

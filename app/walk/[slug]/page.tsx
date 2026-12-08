@@ -235,6 +235,7 @@ export default async function WalkPage({
     // such, so a server-named key can never leak into the client bundle.
     // Restrict it by HTTP referrer + Maps JavaScript API in Google Cloud.
     googleKey: process.env.NEXT_PUBLIC_GOOGLE_MAPS_KEY ?? null,
+    mapboxToken: process.env.NEXT_PUBLIC_MAPBOX_TOKEN ?? null,
     media: {
       intro: clipUrl("intro"),
       entrance: clipUrl("entrance"),

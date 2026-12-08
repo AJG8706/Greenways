@@ -1,0 +1,67 @@
+name: Diagnose geometry
+
+# Manually triggered, read-only: FM 1504 stored corner coordinates vs the
+# walker's recent GPS position samples, for debugging "I'm standing at the
+# staked corner and it says 400 ft away". Same Management API query
+# endpoint as the other diagnose workflows.
+
+on:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  diagnose:
+    runs-on: ubuntu-latest
+    env:
+      SUPABASE_ACCESS_TOKEN: ${{ secrets.SUPABASE_ACCESS_TOKEN }}
+      PROJECT_REF: pdrvinfahqnskuwqumuu
+    steps:
+      - name: Run checks
+        run: |
+          set -o pipefail
+          q() {
+            echo ""
+            echo "===== $1 ====="
+            curl -sf "https://api.supabase.com/v1/projects/$PROJECT_REF/database/query" \
+              -H "Authorization: Bearer $SUPABASE_ACCESS_TOKEN" \
+              -H "Content-Type: application/json" \
+              -d "$(jq -n --arg q "$2" '{query: $q}')" | jq .
+          }
+
+          q "FM 1504 lots: geometry source + entrance" "
+            select p.slug, p.geometry_source, p.entrance_lat, p.entrance_lng,
+                   (select count(*) from corners c where c.property_id = p.id) as corners
+            from properties p
+            where p.slug = 'fm-1504-wills-point-tx'
+               or p.parent_id = (select id from properties where slug = 'fm-1504-wills-point-tx')
+            order by p.slug"
+
+          q "FM 1504 corner coordinates" "
+            select p.slug, c.n, c.lat, c.lng, c.locked
+            from corners c join properties p on p.id = c.property_id
+            where p.slug = 'fm-1504-wills-point-tx'
+               or p.parent_id = (select id from properties where slug = 'fm-1504-wills-point-tx')
+            order by p.slug, c.n"
+
+          q "Position samples, last 72h (filtered GPS fixes from real walks)" "
+            select p.slug, ws.id as session, ws.device, we.created_at,
+                   we.data->>'lat' as lat, we.data->>'lng' as lng
+            from walk_events we
+            join walk_sessions ws on ws.id = we.session_id
+            join walk_links wl on wl.id = ws.link_id
+            join properties p on p.id = wl.property_id
+            where we.name = 'pos_sample'
+              and we.created_at > now() - interval '72 hours'
+            order by we.created_at asc limit 300"
+
+          q "GPS quality + corner events, last 72h" "
+            select p.slug, we.name, we.created_at, we.data
+            from walk_events we
+            join walk_sessions ws on ws.id = we.session_id
+            join walk_links wl on wl.id = ws.link_id
+            join properties p on p.id = wl.property_id
+            where we.name in ('gps_weak', 'corner_found', 'compass_unreliable', 'boundary_exit')
+              and we.created_at > now() - interval '72 hours'
+            order by we.created_at asc limit 100"
