@@ -1,0 +1,35 @@
+name: Diagnose production
+
+# Manually triggered, read-only: unauthenticated GET probes against the
+# production deployment, for scoping "something broke on the server"
+# reports — distinguishes a site-wide server/env/DB failure from a crash
+# in one authed admin page. Prints status codes and a response snippet.
+
+on:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  probe:
+    runs-on: ubuntu-latest
+    steps:
+      - name: Probe pages
+        run: |
+          probe() {
+            echo ""
+            echo "===== $1 $2 ====="
+            curl -sS -o /tmp/body -w "HTTP %{http_code} · %{time_total}s · final=%{url_effective}\n" \
+              -H "Cookie: ${3:-}" -L --max-time 30 "https://navigate.texasgreenerpastures.com$2" || echo "CURL FAILED"
+            head -c 400 /tmp/body | tr -d '\0'; echo ""
+          }
+          probe "home" "/"
+          probe "signin" "/admin"
+          probe "signin-es-cookie" "/admin" "NEXT_LOCALE=es"
+          probe "walk published (cr-300 lot 5)" "/walk/cr-300-mart-tx-lot-5"
+          probe "walk published es" "/walk/cr-300-mart-tx-lot-5" "NEXT_LOCALE=es"
+          probe "walk fm1504 lot 5" "/walk/fm-1504-wills-point-tx-lot-5"
+          probe "walk fm1504 master picker" "/walk/fm-1504-wills-point-tx"
+          probe "manifest" "/manifest.webmanifest"
+          probe "api unauth (expect 401)" "/api/digest"
