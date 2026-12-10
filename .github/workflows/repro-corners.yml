@@ -1,0 +1,73 @@
+name: Repro corners crash
+
+# Manually triggered, one-off: boots the full stack like CI but with
+# prod-like env (Google key, Mapbox token, well-formed Sentry DSN — the
+# variables production has and CI lacks), seeds a lot byte-identical to
+# the production rows, signs in and loads its Corners tab. The next-start
+# server log is printed at the end so a 500 shows its real stack.
+
+on:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  repro:
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v4
+      - uses: pnpm/action-setup@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 20
+          cache: pnpm
+      - run: pnpm install --frozen-lockfile
+      - uses: supabase/setup-cli@1dedf2c611547ede7232d26866dd3c56ab903bbb # v1.7.3
+      - name: Start local Supabase
+        env:
+          SUPABASE_INTERNAL_IMAGE_REGISTRY: public.ecr.aws
+        run: |
+          for i in 1 2 3; do
+            supabase start -x studio,imgproxy,logflare,vector,edge-runtime && exit 0
+            echo "supabase start failed (attempt $i); backing off"
+            supabase stop --no-backup >/dev/null 2>&1 || true
+            sleep $((i * 30))
+          done
+          exit 1
+      - name: Export env (supabase + prod-like extras)
+        run: |
+          eval "$(supabase status -o env)"
+          {
+            echo "NEXT_PUBLIC_SUPABASE_URL=$API_URL"
+            echo "NEXT_PUBLIC_SUPABASE_ANON_KEY=$ANON_KEY"
+            echo "SUPABASE_SERVICE_ROLE_KEY=$SERVICE_ROLE_KEY"
+            echo "NEXT_PUBLIC_SITE_URL=http://localhost:3000"
+            echo "N8N_WEBHOOK_SECRET=e2e-webhook-secret"
+            # Prod-parity variables CI normally lacks (dummy values; the
+            # pages must render without calling the vendors).
+            echo "NEXT_PUBLIC_GOOGLE_MAPS_KEY=AIzaDummyKeyForRepro1234567890123456789"
+            echo "NEXT_PUBLIC_MAPBOX_TOKEN=pk.dummy-repro-token"
+            echo "NEXT_PUBLIC_SENTRY_DSN=https://0123456789abcdef0123456789abcdef@o4500000000000000.ingest.us.sentry.io/4500000000000001"
+          } >> "$GITHUB_ENV"
+      - run: pnpm build
+      - name: Install Playwright browsers
+        run: pnpm exec playwright install --with-deps chromium
+      - name: Start server with captured log
+        run: |
+          pnpm start > server.log 2>&1 &
+          for i in $(seq 1 45); do
+            curl -sf http://localhost:3000/admin/sign-in >/dev/null && break
+            sleep 2
+          done
+      - name: Run repro spec against the running server
+        env:
+          REPRO: "1"
+          CI: ""
+        run: pnpm exec playwright test tests/e2e/__repro-corners.spec.ts --reporter=list
+      - name: Server log (always)
+        if: always()
+        run: |
+          echo "===== next start output ====="
+          cat server.log
