@@ -258,7 +258,8 @@
       "setFromGps": "Set from GPS",
       "gpsCaptured": "set from this device's position",
       "lock": "Lock corners (mark CAD-verified)",
-      "lockHint": "Locks these exact pins as final — it does not change or reset them. The walk link only serves while corners are locked."
+      "lockHint": "Locks these exact pins as final — it does not change or reset them. The walk link only serves while corners are locked.",
+      "mapLayerFailed": "This map layer crashed in this browser — often WebGL was switched off by a browser or driver update. Pick another layer above; the corner list and lock controls still work."
     },
     "photos": {
       "title": "Capture protocol",
