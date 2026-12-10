@@ -1,0 +1,58 @@
+name: Diagnose corners data
+
+# Manually triggered, read-only: dumps exactly what the admin Corners tab
+# loads (property row, corner rows, newest lock-audit row) for the lots
+# reported crashing, so the page can be reproduced locally with real data.
+
+on:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  diagnose:
+    runs-on: ubuntu-latest
+    env:
+      SUPABASE_ACCESS_TOKEN: ${{ secrets.SUPABASE_ACCESS_TOKEN }}
+      PROJECT_REF: pdrvinfahqnskuwqumuu
+    steps:
+      - name: Run checks
+        run: |
+          set -o pipefail
+          q() {
+            echo ""
+            echo "===== $1 ====="
+            curl -sf "https://api.supabase.com/v1/projects/$PROJECT_REF/database/query" \
+              -H "Authorization: Bearer $SUPABASE_ACCESS_TOKEN" \
+              -H "Content-Type: application/json" \
+              -d "$(jq -n --arg q "$2" '{query: $q}')" | jq .
+          }
+
+          q "Candidate properties (warren + fm-1504)" "
+            select id, slug, name->>'en' as name, parent_id is not null as is_lot, test_lot
+            from properties
+            where slug ilike '%warren%' or slug ilike 'fm-1504%'
+            order by slug"
+
+          q "Property row as the corners page selects it (fm lot 3 + a warren lot)" "
+            select id, slug, entrance_lat, entrance_lng, geometry_source,
+                   boundary is null as boundary_null, test_lot
+            from properties
+            where slug in ('fm-1504-wills-point-tx-lot-3')
+               or slug ilike '%warren%lot-1'"
+
+          q "Corner rows as the corners page selects them" "
+            select p.slug, c.id, c.n, c.lat, c.lng, c.name, c.stake,
+                   c.approach_photo, c.stake_photo, c.locked
+            from corners c join properties p on p.id = c.property_id
+            where p.slug in ('fm-1504-wills-point-tx-lot-3')
+               or p.slug ilike '%warren%lot-1'
+            order by p.slug, c.n"
+
+          q "Newest lock-audit row per crashing lot" "
+            select distinct on (p.slug) p.slug, a.action, a.created_at, a.actor
+            from audit_log a join properties p on p.id = a.property_id
+            where a.action in ('corner_locked','corner_unlocked')
+              and (p.slug in ('fm-1504-wills-point-tx-lot-3') or p.slug ilike '%warren%lot-1')
+            order by p.slug, a.created_at desc"
