@@ -88,3 +88,43 @@ test("corners tab renders for the standard seeded lot (contrast)", async ({ page
   console.log("REPRO seed lot corners status:", resp?.status());
   await expect(page.getByTestId("corners-table")).toBeVisible({ timeout: 20000 });
 });
+
+/**
+ * The Dec 10 crash itself: MapLibre throws synchronously when the browser
+ * has no WebGL (a Chrome/driver update can switch it off machine-wide),
+ * which used to unmount the whole tab into the route error boundary. With
+ * the satellite layer picked, a WebGL-less browser must keep the table and
+ * controls alive and show the in-place layer message instead.
+ */
+test("corners tab survives a browser without WebGL on the satellite layer", async () => {
+  const { chromium } = await import("@playwright/test");
+  const browser = await chromium.launch({
+    args: ["--disable-webgl", "--disable-webgl2"],
+  });
+  const context = await browser.newContext({
+    baseURL: process.env.PLAYWRIGHT_BASE_URL ?? "http://localhost:3000",
+  });
+  const page = await context.newPage();
+  // Pick the MapLibre satellite layer the way a returning admin's browser
+  // would — the stored preference.
+  await page.addInitScript(() => {
+    try {
+      localStorage.setItem("gw-map-provider", "mapbox");
+    } catch {
+      // storage unavailable — provider default applies
+    }
+  });
+  await signIn(page, ADMIN_EMAIL);
+  const resp = await page.goto(`/admin/properties/${propertyId}/corners`);
+  console.log("REPRO no-WebGL corners status:", resp?.status());
+  await expect(page.getByTestId("corners-table")).toBeVisible({ timeout: 20000 });
+  await expect(page.getByTestId("admin-error")).toHaveCount(0);
+  // The failure is surfaced in place: either the guarded init message or,
+  // for anything the guard misses, the layer boundary.
+  const layerMessage = page
+    .getByTestId("satellite-map-error")
+    .or(page.getByTestId("map-layer-error"));
+  await expect(layerMessage.first()).toBeVisible({ timeout: 20000 });
+  console.log("REPRO no-WebGL layer message:", (await layerMessage.first().innerText()).slice(0, 200));
+  await browser.close();
+});

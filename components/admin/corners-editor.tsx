@@ -1,7 +1,14 @@
 "use client";
 
 import { useEffect, useRef, useState, useTransition } from "react";
-import { Crosshair, LocateFixed, Lock, LockOpen, Undo2, Upload } from "lucide-react";
+import {
+  Crosshair,
+  LocateFixed,
+  Lock,
+  LockOpen,
+  Undo2,
+  Upload,
+} from "lucide-react";
 import {
   importKml,
   lockCorners,
@@ -16,6 +23,7 @@ import { centroid, makeProjection } from "@/lib/geo/project";
 import type { LatLng } from "@/lib/geo/types";
 import dynamic from "next/dynamic";
 import { DrawnMap } from "./drawn-map";
+import { MapLayerBoundary } from "./map-layer-boundary";
 
 // The tile layers are client-only (they need window and carry heavy vendor
 // SDKs — MapLibre GL, the Google Maps loader). Loading them ssr:false keeps
@@ -27,9 +35,12 @@ const SatelliteMap = dynamic(
   () => import("./satellite-map").then((m) => m.SatelliteMap),
   { ssr: false },
 );
-const GoogleMap = dynamic(() => import("./google-map").then((m) => m.GoogleMap), {
-  ssr: false,
-});
+const GoogleMap = dynamic(
+  () => import("./google-map").then((m) => m.GoogleMap),
+  {
+    ssr: false,
+  },
+);
 
 export type CornerRow = {
   id: string;
@@ -74,6 +85,7 @@ export type CornersLabels = {
   noGeolocation: string;
   setFromGps: string;
   gpsCaptured: string;
+  mapLayerFailed: string;
 };
 
 /**
@@ -145,7 +157,9 @@ export function CornersEditor({
   );
   useEffect(() => {
     try {
-      const stored = localStorage.getItem(MAP_PROVIDER_KEY) as MapProvider | null;
+      const stored = localStorage.getItem(
+        MAP_PROVIDER_KEY,
+      ) as MapProvider | null;
       if (stored && available.includes(stored)) setProvider(stored);
     } catch {
       // storage unavailable — keep the default
@@ -244,7 +258,12 @@ export function CornersEditor({
         setGpsNote(`C${c.n} ${labels.gpsCaptured} · ±${ft} ft`);
         rememberCorner(c.id);
         run(() =>
-          moveCorner(c.id, propertyId, pos.coords.latitude, pos.coords.longitude),
+          moveCorner(
+            c.id,
+            propertyId,
+            pos.coords.latitude,
+            pos.coords.longitude,
+          ),
         );
       },
       () => {
@@ -295,10 +314,15 @@ export function CornersEditor({
             {labels.testLot}
           </span>
         ) : null}
-        {geometrySource ? <span className="t-small muted">{geometrySource}</span> : null}
+        {geometrySource ? (
+          <span className="t-small muted">{geometrySource}</span>
+        ) : null}
         {lastLockEvent ? (
           <span className="t-small muted">
-            · {lastLockEvent.action === "corner_locked" ? labels.locked : labels.unlock}{" "}
+            ·{" "}
+            {lastLockEvent.action === "corner_locked"
+              ? labels.locked
+              : labels.unlock}{" "}
             {new Date(lastLockEvent.at).toLocaleDateString("en-US", {
               month: "short",
               day: "numeric",
@@ -327,7 +351,9 @@ export function CornersEditor({
             data-testid="place-test-square"
           >
             <Crosshair size={16} />{" "}
-            {testLotMode ? labels.placeTestSquarePrompt : labels.placeTestSquare}
+            {testLotMode
+              ? labels.placeTestSquarePrompt
+              : labels.placeTestSquare}
           </Button>
         ) : (
           <Button
@@ -398,13 +424,21 @@ export function CornersEditor({
       </div>
 
       {isTestLot ? (
-        <div className="banner banner-warn" role="status" data-testid="test-lot-note">
+        <div
+          className="banner banner-warn"
+          role="status"
+          data-testid="test-lot-note"
+        >
           {labels.testLotNote}
         </div>
       ) : null}
 
       {error ? (
-        <div className="banner banner-error" role="alert" data-testid="corners-error">
+        <div
+          className="banner banner-error"
+          role="alert"
+          data-testid="corners-error"
+        >
           {error}
         </div>
       ) : null}
@@ -430,7 +464,10 @@ export function CornersEditor({
                       aria-pressed={provider === p}
                       style={
                         provider === p
-                          ? { background: "var(--gw-pasture-green)", color: "var(--gw-prairie-cream)" }
+                          ? {
+                              background: "var(--gw-pasture-green)",
+                              color: "var(--gw-prairie-cream)",
+                            }
                           : undefined
                       }
                       onClick={() => pickProvider(p)}
@@ -445,34 +482,42 @@ export function CornersEditor({
                   ))}
                 </div>
               ) : null}
-              {provider === "mapbox" && mapboxToken ? (
-                <SatelliteMap
-                  token={mapboxToken}
-                  corners={corners}
-                  entrance={entrance}
-                  draggable={!allLocked}
-                  onCornerDragged={onCornerDragged}
-                  onMapClick={onMapClick}
-                />
-              ) : provider === "google" && googleKey ? (
-                <GoogleMap
-                  apiKey={googleKey}
-                  corners={corners}
-                  entrance={entrance}
-                  draggable={!allLocked}
-                  onCornerDragged={onCornerDragged}
-                  onMapClick={onMapClick}
-                />
-              ) : (
-                <DrawnMap
-                  corners={corners}
-                  entrance={entrance}
-                  draggable={!allLocked}
-                  onCornerDragged={onCornerDragged}
-                  onMapClick={onMapClick}
-                />
-              )}
-              <p className="t-small muted" style={{ padding: "0 var(--gw-s-2)" }}>
+              <MapLayerBoundary
+                resetKey={provider}
+                note={labels.mapLayerFailed}
+              >
+                {provider === "mapbox" && mapboxToken ? (
+                  <SatelliteMap
+                    token={mapboxToken}
+                    corners={corners}
+                    entrance={entrance}
+                    draggable={!allLocked}
+                    onCornerDragged={onCornerDragged}
+                    onMapClick={onMapClick}
+                  />
+                ) : provider === "google" && googleKey ? (
+                  <GoogleMap
+                    apiKey={googleKey}
+                    corners={corners}
+                    entrance={entrance}
+                    draggable={!allLocked}
+                    onCornerDragged={onCornerDragged}
+                    onMapClick={onMapClick}
+                  />
+                ) : (
+                  <DrawnMap
+                    corners={corners}
+                    entrance={entrance}
+                    draggable={!allLocked}
+                    onCornerDragged={onCornerDragged}
+                    onMapClick={onMapClick}
+                  />
+                )}
+              </MapLayerBoundary>
+              <p
+                className="t-small muted"
+                style={{ padding: "0 var(--gw-s-2)" }}
+              >
                 {labels.order} · drag a pin only after unlocking
                 {!mapboxToken && !googleKey
                   ? " · drawn fallback (no imagery key configured)"
@@ -507,7 +552,9 @@ export function CornersEditor({
                   <tr key={c.id}>
                     <td>
                       <strong>C{c.n}</strong>
-                      {c.name.en ? <p className="t-small muted">{c.name.en}</p> : null}
+                      {c.name.en ? (
+                        <p className="t-small muted">{c.name.en}</p>
+                      ) : null}
                       {!c.locked ? (
                         <button
                           type="button"
@@ -517,7 +564,9 @@ export function CornersEditor({
                           data-testid={`gps-corner-${c.n}`}
                         >
                           <LocateFixed size={14} />{" "}
-                          {gpsBusy === c.n ? labels.locating : labels.setFromGps}
+                          {gpsBusy === c.n
+                            ? labels.locating
+                            : labels.setFromGps}
                         </button>
                       ) : null}
                     </td>
@@ -527,7 +576,9 @@ export function CornersEditor({
                     <td>
                       <span
                         className={`pill ${
-                          c.approachPhoto && c.stakePhoto ? "pill-live" : "pill-draft"
+                          c.approachPhoto && c.stakePhoto
+                            ? "pill-live"
+                            : "pill-draft"
                         }`}
                       >
                         {(c.approachPhoto ? 1 : 0) + (c.stakePhoto ? 1 : 0)} / 2
@@ -550,7 +601,8 @@ export function CornersEditor({
             <div className="stack" style={{ gap: "var(--gw-s-2)" }}>
               <h3>{labels.entrance}</h3>
               <p className="t-small muted">
-                Sets corner numbering and, later, the intro flyover&apos;s end frame.
+                Sets corner numbering and, later, the intro flyover&apos;s end
+                frame.
               </p>
               {entrance ? (
                 <p className="num" data-testid="entrance-coords">

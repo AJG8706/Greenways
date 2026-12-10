@@ -103,6 +103,7 @@ export default async function CornersPage({
         noGeolocation: t("noGeolocation"),
         setFromGps: t("setFromGps"),
         gpsCaptured: t("gpsCaptured"),
+        mapLayerFailed: t("mapLayerFailed"),
       }}
     />
   );

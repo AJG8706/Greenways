@@ -36,37 +36,50 @@ export function SatelliteMap({
     if (!containerRef.current) return;
 
     const ring = corners.map((c) => [c.lng, c.lat] as [number, number]);
+    if (ring.length === 0) return;
     const bounds = ring.reduce(
       (b, p) => b.extend(p),
       new maplibregl.LngLatBounds(ring[0], ring[0]),
     );
 
-    const map = new maplibregl.Map({
-      container: containerRef.current,
-      style: {
-        version: 8,
-        sources: {
-          satellite: {
-            type: "raster",
-            tiles: [
-              `https://api.mapbox.com/v4/mapbox.satellite/{z}/{x}/{y}@2x.jpg90?access_token=${token}`,
-            ],
-            tileSize: 512,
-            // Rural imagery often stops at z18; without this cap MapLibre
-            // requests z19+ tiles that 404 and the background goes blank
-            // (bit every small lot — fitBounds dives past the imagery).
-            // Capping the source makes deeper zooms overscale z18 instead.
-            maxzoom: 18,
-            attribution: "© Mapbox © Maxar",
+    // MapLibre throws synchronously when it can't get a WebGL context (a
+    // browser or GPU-driver update can switch WebGL off machine-wide). An
+    // uncaught throw here unmounts the whole tab, so fail into the same
+    // in-place message the tile errors use.
+    let map: maplibregl.Map;
+    try {
+      map = new maplibregl.Map({
+        container: containerRef.current,
+        style: {
+          version: 8,
+          sources: {
+            satellite: {
+              type: "raster",
+              tiles: [
+                `https://api.mapbox.com/v4/mapbox.satellite/{z}/{x}/{y}@2x.jpg90?access_token=${token}`,
+              ],
+              tileSize: 512,
+              // Rural imagery often stops at z18; without this cap MapLibre
+              // requests z19+ tiles that 404 and the background goes blank
+              // (bit every small lot — fitBounds dives past the imagery).
+              // Capping the source makes deeper zooms overscale z18 instead.
+              maxzoom: 18,
+              attribution: "© Mapbox © Maxar",
+            },
           },
+          layers: [{ id: "satellite", type: "raster", source: "satellite" }],
         },
-        layers: [{ id: "satellite", type: "raster", source: "satellite" }],
-      },
-      bounds,
-      // maxZoom keeps a ~1-acre lot from opening past the imagery depth.
-      fitBoundsOptions: { padding: 48, maxZoom: 18 },
-      attributionControl: { compact: true },
-    });
+        bounds,
+        // maxZoom keeps a ~1-acre lot from opening past the imagery depth.
+        fitBoundsOptions: { padding: 48, maxZoom: 18 },
+        attributionControl: { compact: true },
+      });
+    } catch (e: unknown) {
+      setTileError(
+        `The satellite layer couldn't start in this browser — usually WebGL is unavailable (switched off by a browser or driver update, or chrome://gpu shows it blocked). Use the Drawn or Google layer meanwhile. (${e instanceof Error ? e.message : String(e)})`,
+      );
+      return;
+    }
     mapRef.current = map;
 
     map.on("load", () => {
@@ -83,7 +96,11 @@ export function SatelliteMap({
         id: "lot-casing",
         type: "line",
         source: "lot",
-        paint: { "line-color": "#24301F", "line-width": 6, "line-opacity": 0.9 },
+        paint: {
+          "line-color": "#24301F",
+          "line-width": 6,
+          "line-opacity": 0.9,
+        },
       });
       map.addLayer({
         id: "lot-line",
@@ -128,7 +145,10 @@ export function SatelliteMap({
         .addTo(map);
       marker.on("dragend", () => {
         const pos = marker.getLngLat();
-        callbacksRef.current.onCornerDragged(c.id, { lat: pos.lat, lng: pos.lng });
+        callbacksRef.current.onCornerDragged(c.id, {
+          lat: pos.lat,
+          lng: pos.lng,
+        });
       });
       return marker;
     });
@@ -139,7 +159,9 @@ export function SatelliteMap({
         "width:18px;height:18px;border-radius:4px;background:#F5F3E9;display:grid;place-items:center;";
       el.innerHTML =
         '<svg width="10" height="10" viewBox="0 0 10 10"><path d="M1 9 L5 1 L9 9 Z" fill="#48712F"/></svg>';
-      new maplibregl.Marker({ element: el }).setLngLat([entrance.lng, entrance.lat]).addTo(map);
+      new maplibregl.Marker({ element: el })
+        .setLngLat([entrance.lng, entrance.lat])
+        .addTo(map);
     }
 
     return () => {
@@ -161,7 +183,10 @@ export function SatelliteMap({
       {tileError ? (
         <div
           className="absolute inset-x-0 top-0 rounded-2 p-3 t-small"
-          style={{ background: "rgba(36,48,31,.92)", color: "var(--gw-prairie-cream)" }}
+          style={{
+            background: "rgba(36,48,31,.92)",
+            color: "var(--gw-prairie-cream)",
+          }}
           role="alert"
           data-testid="satellite-map-error"
         >
