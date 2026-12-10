@@ -1,0 +1,128 @@
+# One-off diagnostic: sign into the production admin console headlessly and
+# capture what actually happens on the Corners tab — HTTP status, console
+# errors, page errors, failed requests. Read-only against prod (one audit
+# "signed_in" row is written by the normal auth path). Dispatch-only.
+name: diagnose-prod-admin
+
+on:
+  workflow_dispatch:
+    inputs:
+      property_id:
+        description: "Property id whose corners page to probe"
+        required: false
+        default: "1f3286a8-9665-4360-a1f2-ef28987d6f31"
+
+jobs:
+  probe:
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v4
+      - uses: pnpm/action-setup@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: pnpm
+      - run: pnpm install --frozen-lockfile
+      - run: pnpm exec playwright install --with-deps chromium
+
+      - name: Fetch project API key (masked)
+        env:
+          SUPABASE_ACCESS_TOKEN: ${{ secrets.SUPABASE_ACCESS_TOKEN }}
+        run: |
+          KEYS=$(curl -sf -H "Authorization: Bearer $SUPABASE_ACCESS_TOKEN" \
+            "https://api.supabase.com/v1/projects/pdrvinfahqnskuwqumuu/api-keys")
+          SERVICE_KEY=$(echo "$KEYS" | jq -r '.[] | select(.name=="service_role") | .api_key')
+          if [ -z "$SERVICE_KEY" ] || [ "$SERVICE_KEY" = "null" ]; then
+            echo "could not fetch service role key"; exit 1
+          fi
+          echo "::add-mask::$SERVICE_KEY"
+          echo "SERVICE_ROLE_KEY=$SERVICE_KEY" >> "$GITHUB_ENV"
+
+      - name: Dump target property rows
+        env:
+          SUPABASE_ACCESS_TOKEN: ${{ secrets.SUPABASE_ACCESS_TOKEN }}
+          PROPERTY_ID: ${{ inputs.property_id }}
+        run: |
+          q() {
+            curl -sf -X POST \
+              -H "Authorization: Bearer $SUPABASE_ACCESS_TOKEN" \
+              -H "Content-Type: application/json" \
+              "https://api.supabase.com/v1/projects/pdrvinfahqnskuwqumuu/database/query" \
+              -d "$1"
+          }
+          echo "--- property ---"
+          q "{\"query\":\"select slug, status, geometry_source, test_lot, parent_id is not null as is_child, entrance_lat is null as no_entrance, boundary is null as no_boundary, jsonb_typeof(name) as name_type from properties where id='$PROPERTY_ID'\"}" | jq .
+          echo "--- corners ---"
+          q "{\"query\":\"select n, locked, lat is null as no_lat, lng is null as no_lng, jsonb_typeof(name) as name_t, jsonb_typeof(stake) as stake_t, approach_photo is null as no_ap, stake_photo is null as no_sp from corners where property_id='$PROPERTY_ID' order by n\"}" | jq .
+          echo "--- newest lock audit ---"
+          q "{\"query\":\"select action, created_at, actor is null as actor_null from audit_log where property_id='$PROPERTY_ID' and action in ('corner_locked','corner_unlocked') order by created_at desc limit 1\"}" | jq .
+
+      - name: Probe prod corners page as admin
+        env:
+          PROPERTY_ID: ${{ inputs.property_id }}
+          SUPABASE_URL: https://pdrvinfahqnskuwqumuu.supabase.co
+        run: |
+          cat > /tmp/probe.mjs <<'EOF'
+          import { createClient } from "@supabase/supabase-js";
+          import { chromium } from "playwright";
+
+          const site = "https://navigate.texasgreenerpastures.com";
+          const propertyId = process.env.PROPERTY_ID;
+          const admin = createClient(process.env.SUPABASE_URL, process.env.SERVICE_ROLE_KEY, {
+            auth: { autoRefreshToken: false, persistSession: false },
+          });
+
+          // Pick an admin-role team member (never print the email).
+          const { data: team, error: teamErr } = await admin
+            .from("team_users").select("user_id, role").eq("role", "admin");
+          if (teamErr || !team?.length) throw new Error("no admin team user: " + teamErr?.message);
+          const { data: users, error: usersErr } = await admin.auth.admin.listUsers({ perPage: 100 });
+          if (usersErr) throw new Error("listUsers failed: " + usersErr.message);
+          const adminUser = users.users.find((u) => team.some((t) => t.user_id === u.id));
+          if (!adminUser) throw new Error("no auth user matches an admin team row");
+          console.log("using admin user id:", adminUser.id);
+
+          const { data: link, error: linkErr } = await admin.auth.admin.generateLink({
+            type: "magiclink", email: adminUser.email,
+          });
+          if (linkErr) throw new Error("generateLink failed: " + linkErr.message);
+          const tokenHash = link.properties.hashed_token;
+
+          const browser = await chromium.launch();
+          const ctx = await browser.newContext();
+          const page = await ctx.newPage();
+          const events = [];
+          page.on("console", (m) => {
+            if (m.type() === "error" || m.type() === "warning")
+              events.push(`[console.${m.type()}] ${m.text()}`);
+          });
+          page.on("pageerror", (e) => events.push(`[pageerror] ${e.stack || e.message}`));
+          page.on("requestfailed", (r) =>
+            events.push(`[requestfailed] ${r.method()} ${r.url()} :: ${r.failure()?.errorText}`));
+          page.on("response", (r) => {
+            if (r.status() >= 400) events.push(`[http ${r.status()}] ${r.url()}`);
+          });
+
+          const auth = await page.goto(
+            `${site}/auth/confirm?token_hash=${tokenHash}&type=magiclink&next=/admin/properties`,
+            { waitUntil: "domcontentloaded", timeout: 45000 },
+          );
+          console.log("auth landing status:", auth?.status(), "url:", page.url());
+          if (page.url().includes("sign-in")) throw new Error("auth failed — landed on sign-in");
+
+          const resp = await page.goto(`${site}/admin/properties/${propertyId}/corners`, {
+            waitUntil: "domcontentloaded", timeout: 45000,
+          });
+          console.log("CORNERS HTTP STATUS:", resp?.status());
+          await page.waitForTimeout(8000);
+          const errCount = await page.getByTestId("admin-error").count();
+          console.log("admin-error boundary rendered:", errCount > 0);
+          const body = await page.locator("body").innerText().catch(() => "(unreadable)");
+          console.log("----- BODY TEXT (first 1500 chars) -----");
+          console.log(body.slice(0, 1500));
+          console.log("----- BROWSER EVENTS -----");
+          for (const e of events) console.log(e.slice(0, 3000));
+          await browser.close();
+          EOF
+          node /tmp/probe.mjs
