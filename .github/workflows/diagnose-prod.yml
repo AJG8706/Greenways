@@ -33,3 +33,11 @@ jobs:
           probe "walk fm1504 master picker" "/walk/fm-1504-wills-point-tx"
           probe "manifest" "/manifest.webmanifest"
           probe "api unauth (expect 401)" "/api/digest"
+          # Unauthenticated admin RSC routes: RLS hides the property, so the
+          # page should notFound() -> 404. A 500 here means the route's
+          # server bundle crashes before data even loads.
+          probe "corners warren lot (expect 404)" "/admin/properties/b7c4ae02-e3b7-40a5-9289-3c4cd4134181/corners"
+          probe "corners fm lot (expect 404)" "/admin/properties/da1a2ba8-5cc7-4dd2-af7c-d98bdf41fe97/corners"
+          probe "overview warren lot (expect 404)" "/admin/properties/b7c4ae02-e3b7-40a5-9289-3c4cd4134181"
+          probe "analytics warren lot (expect 404)" "/admin/properties/b7c4ae02-e3b7-40a5-9289-3c4cd4134181/analytics"
+          probe "corners bogus id (expect 404)" "/admin/properties/00000000-0000-0000-0000-000000000000/corners"
