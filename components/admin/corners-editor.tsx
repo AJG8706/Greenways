@@ -14,9 +14,22 @@ import { Button } from "@/components/ui/button";
 import { closestPointOnPolygon } from "@/lib/geo/polygon";
 import { centroid, makeProjection } from "@/lib/geo/project";
 import type { LatLng } from "@/lib/geo/types";
+import dynamic from "next/dynamic";
 import { DrawnMap } from "./drawn-map";
-import { GoogleMap } from "./google-map";
-import { SatelliteMap } from "./satellite-map";
+
+// The tile layers are client-only (they need window and carry heavy vendor
+// SDKs — MapLibre GL, the Google Maps loader). Loading them ssr:false keeps
+// them out of this route's server bundle entirely, the same way the buyer
+// walk loads its maps: a vendor SDK that misbehaves under the server
+// runtime can then never 500 the Corners tab. DrawnMap is plain SVG and
+// stays server-renderable.
+const SatelliteMap = dynamic(
+  () => import("./satellite-map").then((m) => m.SatelliteMap),
+  { ssr: false },
+);
+const GoogleMap = dynamic(() => import("./google-map").then((m) => m.GoogleMap), {
+  ssr: false,
+});
 
 export type CornerRow = {
   id: string;
