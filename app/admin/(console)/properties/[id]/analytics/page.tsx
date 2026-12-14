@@ -8,6 +8,11 @@ import { buildFunnel } from "@/lib/analytics/funnel";
 import { aggregateHeatCells } from "@/lib/analytics/heatmap";
 import { centroid, makeProjection } from "@/lib/geo/project";
 import { WalkHeatmap } from "@/components/admin/walk-heatmap";
+import {
+  AnalyticsRollup,
+  type RollupRow,
+} from "@/components/admin/analytics-rollup";
+import { fmtSeconds } from "@/lib/analytics/format";
 
 /**
  * Walk analytics (plan §3 Phase 5): opened, corners found, hesitation
@@ -15,12 +20,6 @@ import { WalkHeatmap } from "@/components/admin/walk-heatmap";
  * walk_events via the shared aggregator (also serves /api/v1 analytics).
  * Demo sessions are excluded from buyer numbers and shown as their own count.
  */
-
-function fmtSeconds(s: number | null): string {
-  if (s === null) return "—";
-  const m = Math.floor(s / 60);
-  return m > 0 ? `${m}m ${s % 60}s` : `${s}s`;
-}
 
 /** Per-lot rollup for a master: same aggregator, one row per lot + totals. */
 async function MasterRollup({
@@ -61,12 +60,17 @@ async function MasterRollup({
 
   const linkToLot = new Map((links ?? []).map((l) => [l.id, l.property_id]));
   const sessionToLot = new Map(
-    (sessions ?? []).map((s) => [s.id, s.link_id ? linkToLot.get(s.link_id) : undefined]),
+    (sessions ?? []).map((s) => [
+      s.id,
+      s.link_id ? linkToLot.get(s.link_id) : undefined,
+    ]),
   );
 
-  const rows = lots.map((lot) => {
+  const rows: RollupRow[] = lots.map((lot) => {
     const lotProspects = new Set(
-      (links ?? []).filter((l) => l.property_id === lot.id && l.kind === "prospect").map((l) => l.id),
+      (links ?? [])
+        .filter((l) => l.property_id === lot.id && l.kind === "prospect")
+        .map((l) => l.id),
     );
     const lotSessions = (sessions ?? []).filter(
       (s) => s.link_id && linkToLot.get(s.link_id) === lot.id,
@@ -77,148 +81,25 @@ async function MasterRollup({
     return {
       id: lot.id,
       name: i18nText(lot.name as never).en || lot.slug,
+      href: `/admin/properties/${lot.id}/analytics`,
       agg: aggregateWalks(lotSessions, lotEvents, lotProspects),
       funnel: buildFunnel({
         sessions: lotSessions,
         events: lotEvents,
         issuedLinks: (links ?? []).filter(
-          (l) => l.property_id === lot.id && l.kind === "prospect" && !l.revoked_at,
+          (l) =>
+            l.property_id === lot.id && l.kind === "prospect" && !l.revoked_at,
         ).length,
         leads: (lotLeads ?? []).filter((l) => l.property_id === lot.id).length,
       }),
     };
   });
-  const maxOpened = Math.max(1, ...rows.map((r) => r.funnel.opened));
-  const totals = rows.reduce(
-    (acc, r) => ({
-      walks: acc.walks + r.agg.buyerWalks,
-      completed: acc.completed + r.agg.completed,
-      es: acc.es + r.agg.languages.es,
-      prospect: acc.prospect + r.agg.prospectWalks,
-    }),
-    { walks: 0, completed: 0, es: 0, prospect: 0 },
-  );
 
   return (
     <div className="stack" style={{ gap: "var(--gw-s-5)" }}>
       <h2>{t("title")}</h2>
       <p className="t-small muted">{t("perLotHint")}</p>
-      <div className="table-wrap">
-        <table data-testid="master-analytics">
-          <thead>
-            <tr>
-              <th>{t("lotCol")}</th>
-              <th>{t("sessions")}</th>
-              <th>{t("completion")}</th>
-              <th>{t("median")}</th>
-              <th>{t("languages")}</th>
-              <th>{t("prospect")}</th>
-            </tr>
-          </thead>
-          <tbody>
-            {rows.map((r) => (
-              <tr key={r.id}>
-                <td>
-                  <a href={`/admin/properties/${r.id}/analytics`} className="t-body-m">
-                    {r.name}
-                  </a>
-                </td>
-                <td className="num">{r.agg.buyerWalks}</td>
-                <td className="num">
-                  {r.agg.buyerWalks ? `${r.agg.completed} (${r.agg.completionPct}%)` : "—"}
-                </td>
-                <td className="num">{fmtSeconds(r.agg.medianCornerSeconds)}</td>
-                <td className="num">
-                  EN {r.agg.languages.en} · ES {r.agg.languages.es}
-                </td>
-                <td className="num">{r.agg.prospectWalks}</td>
-              </tr>
-            ))}
-            <tr>
-              <td className="t-body-m">{t("totalRow")}</td>
-              <td className="num t-body-m">{totals.walks}</td>
-              <td className="num t-body-m">{totals.completed}</td>
-              <td />
-              <td className="num t-body-m">ES {totals.es}</td>
-              <td className="num t-body-m">{totals.prospect}</td>
-            </tr>
-          </tbody>
-        </table>
-      </div>
-
-      <section className="card stack" style={{ gap: "var(--gw-s-2)" }}>
-        <h3>{t("funnel")}</h3>
-        <p className="t-small muted">{t("funnelHint")}</p>
-        <div className="table-wrap">
-          <table data-testid="funnel-table">
-            <thead>
-              <tr>
-                <th>{t("lotCol")}</th>
-                <th className="num">{t("fIssued")}</th>
-                <th className="num">{t("fOpened")}</th>
-                <th className="num">{t("fStarted")}</th>
-                <th className="num">{t("fCompleted")}</th>
-                <th className="num">{t("fInterested")}</th>
-                <th style={{ width: "30%" }} aria-label={t("funnel")}></th>
-              </tr>
-            </thead>
-            <tbody>
-              {rows.map((r) => {
-                const f = r.funnel;
-                const openedPct = Math.round((f.opened / maxOpened) * 100);
-                const startedPct = f.opened ? Math.round((f.started / f.opened) * 100) : 0;
-                const completedPct = f.opened ? Math.round((f.completed / f.opened) * 100) : 0;
-                return (
-                  <tr key={r.id}>
-                    <td className="t-body-m">{r.name}</td>
-                    <td className="num">{f.issued}</td>
-                    <td className="num">{f.opened}</td>
-                    <td className="num">{f.started}</td>
-                    <td className="num">{f.completed}</td>
-                    <td className="num">{f.interested}</td>
-                    <td>
-                      {/* Opened (muted) → started (gold) → completed (green),
-                          all scaled to the busiest lot so rows compare. */}
-                      <div
-                        style={{
-                          width: `${openedPct}%`,
-                          minWidth: f.opened > 0 ? 24 : 0,
-                          height: 10,
-                          borderRadius: 5,
-                          background: "var(--border)",
-                          position: "relative",
-                          overflow: "hidden",
-                        }}
-                        role="img"
-                        aria-label={`${f.opened} ${t("fOpened")}, ${f.started} ${t("fStarted")}, ${f.completed} ${t("fCompleted")}`}
-                      >
-                        <div
-                          style={{
-                            position: "absolute",
-                            insetBlock: 0,
-                            left: 0,
-                            width: `${startedPct}%`,
-                            background: "var(--gw-harvest-gold, #BCAA6E)",
-                          }}
-                        />
-                        <div
-                          style={{
-                            position: "absolute",
-                            insetBlock: 0,
-                            left: 0,
-                            width: `${completedPct}%`,
-                            background: "var(--ok)",
-                          }}
-                        />
-                      </div>
-                    </td>
-                  </tr>
-                );
-              })}
-            </tbody>
-          </table>
-        </div>
-      </section>
+      <AnalyticsRollup rows={rows} nameCol={t("lotCol")} />
     </div>
   );
 }
@@ -301,12 +182,21 @@ export default async function AnalyticsPage({
     (sessions ?? []).filter((s) => isDemoDevice(s.device)).map((s) => s.id),
   );
   const feedback = tallyFeedback(events ?? [], demoSessionIds);
-  const KNOWN_REASONS = new Set(["tooSmall", "price", "access", "location", "other"]);
+  const KNOWN_REASONS = new Set([
+    "tooSmall",
+    "price",
+    "access",
+    "location",
+    "other",
+  ]);
   const tFb = await getTranslations("feedback");
 
   // Heatmap: pos_sample events from buyer sessions, binned over the lot
   // ring in local tangent feet (HUD spec §2). Demo walks excluded.
-  const ringLatLng = (propertyCorners ?? []).map((c) => ({ lat: c.lat, lng: c.lng }));
+  const ringLatLng = (propertyCorners ?? []).map((c) => ({
+    lat: c.lat,
+    lng: c.lng,
+  }));
   let heatmap: ReturnType<typeof aggregateHeatCells> | null = null;
   let heatRing: { x: number; y: number }[] = [];
   let heatCorners: { n: number; x: number; y: number }[] = [];
@@ -320,7 +210,9 @@ export default async function AnalyticsPage({
     const samples = (events ?? [])
       .filter(
         (e) =>
-          e.name === "pos_sample" && e.session_id && !demoSessionIds.has(e.session_id),
+          e.name === "pos_sample" &&
+          e.session_id &&
+          !demoSessionIds.has(e.session_id),
       )
       .map((e) => {
         const d = (e.data ?? {}) as { lat?: unknown; lng?: unknown };
@@ -337,7 +229,9 @@ export default async function AnalyticsPage({
   // Greenways-side audit of who saw the property; no GHL required.
   const linkById = new Map((links ?? []).map((l) => [l.id, l]));
   const leadBySession = new Map(
-    (leads ?? []).filter((l) => l.session_id).map((l) => [l.session_id as string, l]),
+    (leads ?? [])
+      .filter((l) => l.session_id)
+      .map((l) => [l.session_id as string, l]),
   );
   const visitorFor = (s: { id: string; link_id: string | null }) => {
     const lead = leadBySession.get(s.id);
@@ -350,7 +244,11 @@ export default async function AnalyticsPage({
   };
 
   const tiles: { label: string; value: string; testId?: string }[] = [
-    { label: t("sessions"), value: String(agg.buyerWalks), testId: "stat-sessions" },
+    {
+      label: t("sessions"),
+      value: String(agg.buyerWalks),
+      testId: "stat-sessions",
+    },
     {
       label: t("completion"),
       value: agg.buyerWalks ? `${agg.completed} (${agg.completionPct}%)` : "0",
@@ -359,7 +257,10 @@ export default async function AnalyticsPage({
     { label: t("median"), value: fmtSeconds(agg.medianCornerSeconds) },
     { label: t("boundary"), value: String(agg.boundaryExits) },
     { label: t("compass"), value: String(agg.compassProblems) },
-    { label: t("languages"), value: `EN ${agg.languages.en} · ES ${agg.languages.es}` },
+    {
+      label: t("languages"),
+      value: `EN ${agg.languages.en} · ES ${agg.languages.es}`,
+    },
     { label: t("prospect"), value: String(agg.prospectWalks) },
     { label: t("demoWalks"), value: String(agg.demoWalks) },
   ];
@@ -390,7 +291,9 @@ export default async function AnalyticsPage({
                       {l.phone ? <a href={`tel:${l.phone}`}>{l.phone}</a> : "—"}
                     </td>
                     <td className="t-small">{l.locale.toUpperCase()}</td>
-                    <td className="t-small muted">{l.source === "swipe" ? "Swipe" : "Form"}</td>
+                    <td className="t-small muted">
+                      {l.source === "swipe" ? "Swipe" : "Form"}
+                    </td>
                   </tr>
                 ))}
               </tbody>
@@ -429,7 +332,11 @@ export default async function AnalyticsPage({
             <section className="card stack" style={{ gap: "var(--gw-s-2)" }}>
               <h3>{t("feedback")}</h3>
               <p className="t-small muted">{t("feedbackHint")}</p>
-              <div className="row" style={{ gap: 16, flexWrap: "wrap" }} data-testid="feedback-tally">
+              <div
+                className="row"
+                style={{ gap: 16, flexWrap: "wrap" }}
+                data-testid="feedback-tally"
+              >
                 <span className="pill pill-live">
                   {t("fbLoved")} {feedback.loved}
                 </span>
@@ -445,7 +352,8 @@ export default async function AnalyticsPage({
                   {Object.entries(feedback.reasons)
                     .sort((a, b) => b[1] - a[1])
                     .map(
-                      ([r, n]) => `${KNOWN_REASONS.has(r) ? tFb(`reasons.${r}`) : r} ×${n}`,
+                      ([r, n]) =>
+                        `${KNOWN_REASONS.has(r) ? tFb(`reasons.${r}`) : r} ×${n}`,
                     )
                     .join(" · ")}
                 </p>
@@ -457,7 +365,11 @@ export default async function AnalyticsPage({
             <section className="card stack" style={{ gap: "var(--gw-s-2)" }}>
               <h3>{t("heatmap")}</h3>
               <p className="t-small muted">{t("heatmapHint")}</p>
-              <WalkHeatmap ring={heatRing} corners={heatCorners} heat={heatmap} />
+              <WalkHeatmap
+                ring={heatRing}
+                corners={heatCorners}
+                heat={heatmap}
+              />
             </section>
           ) : null}
 
@@ -501,10 +413,15 @@ export default async function AnalyticsPage({
                         <td>
                           <span className="t-small">{visitor.name ?? "—"}</span>
                           {visitor.phone ? (
-                            <span className="t-small muted"> · {visitor.phone}</span>
+                            <span className="t-small muted">
+                              {" "}
+                              · {visitor.phone}
+                            </span>
                           ) : null}
                         </td>
-                        <td className="t-small">{(s.locale ?? "en").toUpperCase()}</td>
+                        <td className="t-small">
+                          {(s.locale ?? "en").toUpperCase()}
+                        </td>
                         <td className="t-small">
                           {isDemoDevice(s.device)
                             ? t("demoTag")
@@ -517,10 +434,14 @@ export default async function AnalyticsPage({
                         </td>
                         <td>
                           {agg?.completed ? (
-                            <span className="pill pill-live">{t("completedTag")}</span>
+                            <span className="pill pill-live">
+                              {t("completedTag")}
+                            </span>
                           ) : null}
                           {visitor.interested ? (
-                            <span className="pill pill-working">{t("interestedTag")}</span>
+                            <span className="pill pill-working">
+                              {t("interestedTag")}
+                            </span>
                           ) : null}
                           {(() => {
                             const fb = feedback.bySession.get(s.id);
