@@ -1,0 +1,232 @@
+import { getTranslations } from "next-intl/server";
+import { createClient } from "@/lib/supabase/server";
+import { i18nText } from "@/lib/i18n/text";
+import { aggregateWalks } from "@/lib/analytics/walk-aggregate";
+import { buildFunnel } from "@/lib/analytics/funnel";
+import { fmtSeconds } from "@/lib/analytics/format";
+import {
+  AnalyticsRollup,
+  type RollupRow,
+} from "@/components/admin/analytics-rollup";
+
+/**
+ * Portfolio analytics: every property's walk numbers in one place — the
+ * master report Alton reads without opening lots one by one. Same
+ * aggregators as the per-property tab, so the numbers always match.
+ * pos_sample events (the GPS breadcrumbs, by far the bulkiest rows) are
+ * excluded here: the heatmap lives on the per-property tab.
+ */
+export default async function PortfolioAnalyticsPage() {
+  const supabase = await createClient();
+  const t = await getTranslations("admin.analytics");
+
+  const [{ data: properties }, { data: links }, { data: leads }] =
+    await Promise.all([
+      supabase.from("properties").select("id, slug, name, parent_id"),
+      supabase.from("walk_links").select("id, kind, property_id, revoked_at"),
+      supabase
+        .from("walk_leads")
+        .select("id, property_id, name, phone, locale, source, created_at")
+        .order("created_at", { ascending: false })
+        .limit(1000),
+    ]);
+
+  const linkIds = (links ?? []).map((l) => l.id);
+  const { data: sessions } = linkIds.length
+    ? await supabase
+        .from("walk_sessions")
+        .select("id, link_id, locale, started_at, ended_at, device")
+        .in("link_id", linkIds)
+        .order("started_at", { ascending: false })
+        .limit(5000)
+    : { data: [] as never[] };
+  const sessionIds = (sessions ?? []).map((s) => s.id);
+  const { data: events } = sessionIds.length
+    ? await supabase
+        .from("walk_events")
+        .select("session_id, name, data")
+        .in("session_id", sessionIds)
+        .neq("name", "pos_sample")
+        .limit(50000)
+    : { data: [] as never[] };
+
+  const linkToProp = new Map((links ?? []).map((l) => [l.id, l.property_id]));
+  const sessionToProp = new Map(
+    (sessions ?? []).map((s) => [
+      s.id,
+      s.link_id ? linkToProp.get(s.link_id) : undefined,
+    ]),
+  );
+  const nameOf = new Map(
+    (properties ?? []).map((p) => [
+      p.id,
+      i18nText(p.name as never).en || p.slug,
+    ]),
+  );
+
+  // One row per walkable property (masters carry no walks of their own —
+  // their lots do), kept when it has any walk activity at all.
+  const masters = new Set(
+    (properties ?? [])
+      .filter((p) => p.parent_id)
+      .map((p) => p.parent_id as string),
+  );
+  const rows: RollupRow[] = (properties ?? [])
+    .filter((p) => !masters.has(p.id))
+    .map((p) => {
+      const propProspects = new Set(
+        (links ?? [])
+          .filter((l) => l.property_id === p.id && l.kind === "prospect")
+          .map((l) => l.id),
+      );
+      const propSessions = (sessions ?? []).filter(
+        (s) => s.link_id && linkToProp.get(s.link_id) === p.id,
+      );
+      const propEvents = (events ?? []).filter(
+        (e) => e.session_id && sessionToProp.get(e.session_id) === p.id,
+      );
+      return {
+        id: p.id,
+        name: nameOf.get(p.id) ?? p.slug,
+        href: `/admin/properties/${p.id}/analytics`,
+        agg: aggregateWalks(propSessions, propEvents, propProspects),
+        funnel: buildFunnel({
+          sessions: propSessions,
+          events: propEvents,
+          issuedLinks: (links ?? []).filter(
+            (l) =>
+              l.property_id === p.id && l.kind === "prospect" && !l.revoked_at,
+          ).length,
+          leads: (leads ?? []).filter((l) => l.property_id === p.id).length,
+        }),
+      };
+    })
+    .filter(
+      (r) =>
+        r.funnel.issued > 0 ||
+        r.funnel.opened > 0 ||
+        r.funnel.interested > 0 ||
+        r.agg.demoWalks > 0,
+    )
+    .sort(
+      (a, b) =>
+        b.funnel.opened - a.funnel.opened || a.name.localeCompare(b.name),
+    );
+
+  // Portfolio totals from the same aggregator over everything at once.
+  const allProspects = new Set(
+    (links ?? []).filter((l) => l.kind === "prospect").map((l) => l.id),
+  );
+  const agg = aggregateWalks(sessions ?? [], events ?? [], allProspects);
+
+  const tiles: { label: string; value: string; testId?: string }[] = [
+    {
+      label: t("activeProps"),
+      value: String(rows.length),
+      testId: "stat-active-props",
+    },
+    {
+      label: t("sessions"),
+      value: String(agg.buyerWalks),
+      testId: "stat-sessions",
+    },
+    {
+      label: t("completion"),
+      value: agg.buyerWalks ? `${agg.completed} (${agg.completionPct}%)` : "0",
+    },
+    { label: t("median"), value: fmtSeconds(agg.medianCornerSeconds) },
+    {
+      label: t("languages"),
+      value: `EN ${agg.languages.en} · ES ${agg.languages.es}`,
+    },
+    { label: t("prospect"), value: String(agg.prospectWalks) },
+    { label: t("fInterested"), value: String((leads ?? []).length) },
+    { label: t("demoWalks"), value: String(agg.demoWalks) },
+  ];
+
+  return (
+    <div
+      className="stack"
+      style={{ gap: "var(--gw-s-5)" }}
+      data-testid="portfolio-analytics"
+    >
+      <h2>{t("masterTitle")}</h2>
+      <p className="t-small muted">{t("masterHint")}</p>
+
+      <div
+        data-testid="analytics-tiles"
+        style={{
+          display: "grid",
+          gridTemplateColumns: "repeat(auto-fill, minmax(170px, 1fr))",
+          gap: "var(--gw-s-3)",
+        }}
+      >
+        {tiles.map((tile) => (
+          <div key={tile.label} className="card" data-testid={tile.testId}>
+            <p className="t-label">{tile.label}</p>
+            <p className="num" style={{ font: "var(--gw-t-h1)" }}>
+              {tile.value}
+            </p>
+          </div>
+        ))}
+      </div>
+
+      {rows.length === 0 ? (
+        <div className="card">
+          <p className="muted" data-testid="analytics-empty">
+            {t("empty")}
+          </p>
+        </div>
+      ) : (
+        <>
+          <AnalyticsRollup rows={rows} nameCol={t("propertyCol")} />
+          <p className="t-small muted">{t("noActivity")}</p>
+        </>
+      )}
+
+      {(leads ?? []).length > 0 ? (
+        <section className="card stack" style={{ gap: "var(--gw-s-2)" }}>
+          <h3>{t("leads")}</h3>
+          <p className="t-small muted">{t("leadsHint")}</p>
+          <div className="table-wrap">
+            <table data-testid="portfolio-leads">
+              <tbody>
+                {(leads ?? []).slice(0, 20).map((l) => (
+                  <tr key={l.id}>
+                    <td className="t-small muted">
+                      {new Date(l.created_at).toLocaleString("en-US", {
+                        month: "short",
+                        day: "numeric",
+                        hour: "numeric",
+                        minute: "2-digit",
+                      })}
+                    </td>
+                    <td className="t-body-m">{l.name ?? "—"}</td>
+                    <td className="num">
+                      {l.phone ? <a href={`tel:${l.phone}`}>{l.phone}</a> : "—"}
+                    </td>
+                    <td className="t-small">
+                      {l.property_id ? (
+                        <a
+                          href={`/admin/properties/${l.property_id}/analytics`}
+                        >
+                          {nameOf.get(l.property_id) ?? "—"}
+                        </a>
+                      ) : (
+                        "—"
+                      )}
+                    </td>
+                    <td className="t-small">{l.locale.toUpperCase()}</td>
+                    <td className="t-small muted">
+                      {l.source === "swipe" ? "Swipe" : "Form"}
+                    </td>
+                  </tr>
+                ))}
+              </tbody>
+            </table>
+          </div>
+        </section>
+      ) : null}
+    </div>
+  );
+}

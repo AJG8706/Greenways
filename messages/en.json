@@ -172,7 +172,8 @@
       "team": "Team",
       "activity": "Activity",
       "settings": "Settings",
-      "signOut": "Sign out"
+      "signOut": "Sign out",
+      "analytics": "Analytics"
     },
     "signIn": {
       "title": "Sign in to Greenways",
@@ -429,7 +430,12 @@
       "fCompleted": "Completed",
       "fInterested": "Interested",
       "heatmap": "Where walkers go",
-      "heatmapHint": "Position samples from real walks over the lot outline (local feet, demo walks excluded). Darker green = more time spent there — it shows which approaches get used and where people linger."
+      "heatmapHint": "Position samples from real walks over the lot outline (local feet, demo walks excluded). Darker green = more time spent there — it shows which approaches get used and where people linger.",
+      "masterTitle": "Portfolio analytics",
+      "masterHint": "Every property's walk numbers in one place. Click a property for its full tab — heatmap, corner times, visitor log.",
+      "propertyCol": "Property",
+      "activeProps": "Properties with activity",
+      "noActivity": "Properties with no walk links, walks or leads yet aren't listed."
     },
     "demo": {
       "title": "Demo & QA",

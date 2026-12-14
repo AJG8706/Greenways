@@ -176,8 +176,17 @@ test("assemble: a master KML at creation splits into lot properties", async ({
   await page.getByTestId("tab-analytics").click();
   await expect(page.getByTestId("master-analytics").locator("tbody tr")).toHaveCount(11);
 
-  // The funnel table sits under the rollup: one row per lot, five stages.
+  // The funnel table sits under the rollup: one row per lot, five stages,
+  // and the bar column carries its color-keyed label.
   await expect(page.getByTestId("funnel-table").locator("tbody tr")).toHaveCount(10);
+  await expect(page.getByTestId("funnel-bar-label")).toContainText("Opened");
+
+  // Portfolio analytics: the sidebar page rolls every property up with the
+  // same tables; the seeded prospect links put at least one row in it.
+  await page.goto("/admin/analytics");
+  await expect(page.getByTestId("portfolio-analytics")).toBeVisible();
+  await expect(page.getByTestId("analytics-tiles")).toBeVisible();
+  await expect(page.getByTestId("stat-active-props")).toBeVisible();
 
   // Buyer side: a fully-draft subdivision does not exist for the public —
   // the picker page itself (name, lot counts) is team-only until something

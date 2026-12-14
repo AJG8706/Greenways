@@ -2,7 +2,7 @@ import Image from "next/image";
 import Link from "next/link";
 import { redirect } from "next/navigation";
 import { getTranslations } from "next-intl/server";
-import { History, Home, Settings, Users } from "lucide-react";
+import { BarChart3, History, Home, Settings, Users } from "lucide-react";
 import { createClient } from "@/lib/supabase/server";
 import { SignOutButton } from "@/components/admin/sign-out-button";
 
@@ -54,6 +54,9 @@ export default async function AdminLayout({
         >
           <SidebarLink href="/admin/properties" icon={<Home size={18} />}>
             {t("properties")}
+          </SidebarLink>
+          <SidebarLink href="/admin/analytics" icon={<BarChart3 size={18} />}>
+            {t("analytics")}
           </SidebarLink>
           <SidebarLink href="/admin/team" icon={<Users size={18} />}>
             {t("team")}
