@@ -435,7 +435,17 @@
       "masterHint": "Every property's walk numbers in one place. Click a property for its full tab — heatmap, corner times, visitor log.",
       "propertyCol": "Property",
       "activeProps": "Properties with activity",
-      "noActivity": "Properties with no walk links, walks or leads yet aren't listed."
+      "noActivity": "Properties with no walk links, walks or leads yet aren't listed.",
+      "allLots": "all lots",
+      "fltRange": "Date range",
+      "fltRangeAll": "All time",
+      "fltRange7": "Last 7 days",
+      "fltRange30": "Last 30 days",
+      "fltRange90": "Last 90 days",
+      "fltAllProperties": "All properties",
+      "fltKind": "Walk type",
+      "fltKindAll": "All walks",
+      "fltLangAll": "EN + ES"
     },
     "demo": {
       "title": "Demo & QA",

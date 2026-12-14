@@ -188,6 +188,14 @@ test("assemble: a master KML at creation splits into lot properties", async ({
   await expect(page.getByTestId("analytics-tiles")).toBeVisible();
   await expect(page.getByTestId("stat-active-props")).toBeVisible();
 
+  // Filters live in the URL and re-render the report server-side.
+  await page.getByTestId("filter-range").selectOption("30");
+  await page.waitForURL("**/admin/analytics?*range=30*");
+  await expect(page.getByTestId("portfolio-analytics")).toBeVisible();
+  await page.getByTestId("filter-kind").selectOption("prospect");
+  await page.waitForURL("**/admin/analytics?*kind=prospect*");
+  await expect(page.getByTestId("analytics-tiles")).toBeVisible();
+
   // Buyer side: a fully-draft subdivision does not exist for the public —
   // the picker page itself (name, lot counts) is team-only until something
   // publishes. The `request` fixture carries no session cookie.
