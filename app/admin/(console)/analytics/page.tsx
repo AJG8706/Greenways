@@ -8,6 +8,7 @@ import {
   AnalyticsRollup,
   type RollupRow,
 } from "@/components/admin/analytics-rollup";
+import { AnalyticsFilters } from "@/components/admin/analytics-filters";
 
 /**
  * Portfolio analytics: every property's walk numbers in one place — the
@@ -15,30 +16,81 @@ import {
  * aggregators as the per-property tab, so the numbers always match.
  * pos_sample events (the GPS breadcrumbs, by far the bulkiest rows) are
  * excluded here: the heatmap lives on the per-property tab.
+ *
+ * Filters live in the URL (?range=30&property=…&kind=prospect&lang=es), so
+ * a filtered report is shareable. Every tile, table and the leads list
+ * answer the same filtered question; a master in the property filter means
+ * all of its lots.
  */
-export default async function PortfolioAnalyticsPage() {
+export default async function PortfolioAnalyticsPage({
+  searchParams,
+}: {
+  searchParams: Promise<{
+    range?: string;
+    property?: string;
+    kind?: string;
+    lang?: string;
+  }>;
+}) {
   const supabase = await createClient();
   const t = await getTranslations("admin.analytics");
 
-  const [{ data: properties }, { data: links }, { data: leads }] =
+  const sp = await searchParams;
+  const rangeDays = ["7", "30", "90"].includes(sp.range ?? "")
+    ? Number(sp.range)
+    : null;
+  const sinceIso = rangeDays
+    ? new Date(Date.now() - rangeDays * 86_400_000).toISOString()
+    : null;
+  const kind = sp.kind === "prospect" || sp.kind === "public" ? sp.kind : null;
+  const lang = sp.lang === "en" || sp.lang === "es" ? sp.lang : null;
+
+  const [{ data: properties }, { data: allLinks }, { data: allLeads }] =
     await Promise.all([
       supabase.from("properties").select("id, slug, name, parent_id"),
       supabase.from("walk_links").select("id, kind, property_id, revoked_at"),
       supabase
         .from("walk_leads")
-        .select("id, property_id, name, phone, locale, source, created_at")
+        .select(
+          "id, property_id, session_id, name, phone, locale, source, created_at",
+        )
         .order("created_at", { ascending: false })
         .limit(1000),
     ]);
 
-  const linkIds = (links ?? []).map((l) => l.id);
-  const { data: sessions } = linkIds.length
-    ? await supabase
+  // Property filter: a master stands for all of its lots.
+  const childrenOf = new Map<string, string[]>();
+  for (const p of properties ?? []) {
+    if (p.parent_id) {
+      childrenOf.set(p.parent_id, [
+        ...(childrenOf.get(p.parent_id) ?? []),
+        p.id,
+      ]);
+    }
+  }
+  const pickedProperty = (properties ?? []).find((p) => p.id === sp.property);
+  const scope: Set<string> | null = pickedProperty
+    ? new Set(childrenOf.get(pickedProperty.id) ?? [pickedProperty.id])
+    : null;
+
+  const links = (allLinks ?? []).filter(
+    (l) => (!scope || scope.has(l.property_id)) && (!kind || l.kind === kind),
+  );
+
+  const linkIds = links.map((l) => l.id);
+  let sessionQuery = linkIds.length
+    ? supabase
         .from("walk_sessions")
         .select("id, link_id, locale, started_at, ended_at, device")
         .in("link_id", linkIds)
         .order("started_at", { ascending: false })
         .limit(5000)
+    : null;
+  if (sessionQuery && sinceIso)
+    sessionQuery = sessionQuery.gte("started_at", sinceIso);
+  if (sessionQuery && lang) sessionQuery = sessionQuery.eq("locale", lang);
+  const { data: sessions } = sessionQuery
+    ? await sessionQuery
     : { data: [] as never[] };
   const sessionIds = (sessions ?? []).map((s) => s.id);
   const { data: events } = sessionIds.length
@@ -49,6 +101,18 @@ export default async function PortfolioAnalyticsPage() {
         .neq("name", "pos_sample")
         .limit(50000)
     : { data: [] as never[] };
+
+  // Leads honor the same filters. A walk-type filter keeps only leads whose
+  // session came through that kind of link — a lead with no session can't
+  // be attributed to a kind, so it drops out of a filtered view.
+  const sessionIdSet = new Set(sessionIds);
+  const leads = (allLeads ?? []).filter(
+    (l) =>
+      (!scope || (l.property_id && scope.has(l.property_id))) &&
+      (!sinceIso || Date.parse(l.created_at) >= Date.parse(sinceIso)) &&
+      (!lang || l.locale === lang) &&
+      (!kind || (l.session_id && sessionIdSet.has(l.session_id))),
+  );
 
   const linkToProp = new Map((links ?? []).map((l) => [l.id, l.property_id]));
   const sessionToProp = new Map(
@@ -66,13 +130,8 @@ export default async function PortfolioAnalyticsPage() {
 
   // One row per walkable property (masters carry no walks of their own —
   // their lots do), kept when it has any walk activity at all.
-  const masters = new Set(
-    (properties ?? [])
-      .filter((p) => p.parent_id)
-      .map((p) => p.parent_id as string),
-  );
   const rows: RollupRow[] = (properties ?? [])
-    .filter((p) => !masters.has(p.id))
+    .filter((p) => !childrenOf.has(p.id) && (!scope || scope.has(p.id)))
     .map((p) => {
       const propProspects = new Set(
         (links ?? [])
@@ -119,6 +178,18 @@ export default async function PortfolioAnalyticsPage() {
   );
   const agg = aggregateWalks(sessions ?? [], events ?? [], allProspects);
 
+  const propertyOptions = [
+    ...(properties ?? [])
+      .filter((p) => childrenOf.has(p.id))
+      .map((p) => ({
+        value: p.id,
+        label: `${nameOf.get(p.id) ?? p.slug} — ${t("allLots")}`,
+      })),
+    ...(properties ?? [])
+      .filter((p) => !childrenOf.has(p.id))
+      .map((p) => ({ value: p.id, label: nameOf.get(p.id) ?? p.slug })),
+  ].sort((a, b) => a.label.localeCompare(b.label));
+
   const tiles: { label: string; value: string; testId?: string }[] = [
     {
       label: t("activeProps"),
@@ -152,6 +223,25 @@ export default async function PortfolioAnalyticsPage() {
     >
       <h2>{t("masterTitle")}</h2>
       <p className="t-small muted">{t("masterHint")}</p>
+
+      <AnalyticsFilters
+        properties={propertyOptions}
+        labels={{
+          range: t("fltRange"),
+          rangeAll: t("fltRangeAll"),
+          range7: t("fltRange7"),
+          range30: t("fltRange30"),
+          range90: t("fltRange90"),
+          property: t("propertyCol"),
+          allProperties: t("fltAllProperties"),
+          kind: t("fltKind"),
+          kindAll: t("fltKindAll"),
+          kindProspect: t("prospectTag"),
+          kindPublic: t("publicTag"),
+          lang: t("languages"),
+          langAll: t("fltLangAll"),
+        }}
+      />
 
       <div
         data-testid="analytics-tiles"
