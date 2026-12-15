@@ -226,7 +226,7 @@ export default async function PortfolioAnalyticsPage({
       value: `EN ${agg.languages.en} · ES ${agg.languages.es}`,
     },
     { label: t("prospect"), value: String(agg.prospectWalks) },
-    { label: t("fInterested"), value: String((leads ?? []).length) },
+    { label: t("tileLeads"), value: String((leads ?? []).length) },
     { label: t("demoWalks"), value: String(agg.demoWalks) },
   ];
 
@@ -295,6 +295,16 @@ export default async function PortfolioAnalyticsPage({
           <p className="t-small muted">{t("leadsHint")}</p>
           <div className="table-wrap">
             <table data-testid="portfolio-leads">
+              <thead>
+                <tr>
+                  <th>{t("leadDate")}</th>
+                  <th>{t("leadName")}</th>
+                  <th className="num">{t("leadPhone")}</th>
+                  <th>{t("propertyCol")}</th>
+                  <th>{t("leadLang")}</th>
+                  <th>{t("leadSource")}</th>
+                </tr>
+              </thead>
               <tbody>
                 {(leads ?? []).slice(0, 20).map((l) => (
                   <tr key={l.id}>

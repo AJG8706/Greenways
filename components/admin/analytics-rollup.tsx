@@ -46,10 +46,11 @@ export async function AnalyticsRollup({
     (acc, r) => ({
       walks: acc.walks + r.agg.buyerWalks,
       completed: acc.completed + r.agg.completed,
+      en: acc.en + r.agg.languages.en,
       es: acc.es + r.agg.languages.es,
       prospect: acc.prospect + r.agg.prospectWalks,
     }),
-    { walks: 0, completed: 0, es: 0, prospect: 0 },
+    { walks: 0, completed: 0, en: 0, es: 0, prospect: 0 },
   );
 
   return (
@@ -62,7 +63,8 @@ export async function AnalyticsRollup({
               <th>{t("sessions")}</th>
               <th>{t("completion")}</th>
               <th>{t("median")}</th>
-              <th>{t("languages")}</th>
+              <th className="num">{t("colEn")}</th>
+              <th className="num">{t("colEs")}</th>
               <th>{t("prospect")}</th>
             </tr>
           </thead>
@@ -81,9 +83,8 @@ export async function AnalyticsRollup({
                     : "—"}
                 </td>
                 <td className="num">{fmtSeconds(r.agg.medianCornerSeconds)}</td>
-                <td className="num">
-                  EN {r.agg.languages.en} · ES {r.agg.languages.es}
-                </td>
+                <td className="num">{r.agg.languages.en}</td>
+                <td className="num">{r.agg.languages.es}</td>
                 <td className="num">{r.agg.prospectWalks}</td>
               </tr>
             ))}
@@ -92,7 +93,8 @@ export async function AnalyticsRollup({
               <td className="num t-body-m">{totals.walks}</td>
               <td className="num t-body-m">{totals.completed}</td>
               <td />
-              <td className="num t-body-m">ES {totals.es}</td>
+              <td className="num t-body-m">{totals.en}</td>
+              <td className="num t-body-m">{totals.es}</td>
               <td className="num t-body-m">{totals.prospect}</td>
             </tr>
           </tbody>
