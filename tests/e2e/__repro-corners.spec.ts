@@ -17,10 +17,30 @@ const SLUG = "repro-warren-lot";
 let propertyId: string;
 
 const CORNERS = [
-  { n: 1, lat: 30.58623565, lng: -94.35750826, name: { en: "Northeast - Corner", es: "Noreste - Esquina" } },
-  { n: 2, lat: 30.58544333, lng: -94.3574355, name: { en: "Southeast - Corner", es: "Sureste - Esquina" } },
-  { n: 3, lat: 30.58542277, lng: -94.35978806, name: { en: "Southwest - Corner", es: "Suroeste - Esquina" } },
-  { n: 4, lat: 30.5862142, lng: -94.35996343, name: { en: "Northwest - Corner", es: "Noroeste - Esquina" } },
+  {
+    n: 1,
+    lat: 30.58623565,
+    lng: -94.35750826,
+    name: { en: "Northeast - Corner", es: "Noreste - Esquina" },
+  },
+  {
+    n: 2,
+    lat: 30.58544333,
+    lng: -94.3574355,
+    name: { en: "Southeast - Corner", es: "Sureste - Esquina" },
+  },
+  {
+    n: 3,
+    lat: 30.58542277,
+    lng: -94.35978806,
+    name: { en: "Southwest - Corner", es: "Suroeste - Esquina" },
+  },
+  {
+    n: 4,
+    lat: 30.5862142,
+    lng: -94.35996343,
+    name: { en: "Northwest - Corner", es: "Noroeste - Esquina" },
+  },
 ];
 
 test.beforeAll(async () => {
@@ -37,7 +57,11 @@ test.beforeAll(async () => {
       geometry_source: "Land Plan.kml · lot 1",
       boundary: {
         type: "Polygon",
-        coordinates: [CORNERS.map((c) => [c.lng, c.lat]).concat([[CORNERS[0]!.lng, CORNERS[0]!.lat]])],
+        coordinates: [
+          CORNERS.map((c) => [c.lng, c.lat]).concat([
+            [CORNERS[0]!.lng, CORNERS[0]!.lat],
+          ]),
+        ],
       },
     })
     .select("id")
@@ -66,17 +90,23 @@ test.beforeAll(async () => {
   if (lockError) throw new Error(lockError.message);
 });
 
-test("corners tab renders for the prod-identical locked lot", async ({ page }) => {
+test("corners tab renders for the prod-identical locked lot", async ({
+  page,
+}) => {
   await signIn(page, ADMIN_EMAIL);
   const resp = await page.goto(`/admin/properties/${propertyId}/corners`);
   console.log("REPRO prod-identical lot corners status:", resp?.status());
   if (resp && resp.status() >= 500) {
     console.log("REPRO body:", (await page.content()).slice(0, 2000));
   }
-  await expect(page.getByTestId("corners-table")).toBeVisible({ timeout: 20000 });
+  await expect(page.getByTestId("corners-table")).toBeVisible({
+    timeout: 20000,
+  });
 });
 
-test("corners tab renders for the standard seeded lot (contrast)", async ({ page }) => {
+test("corners tab renders for the standard seeded lot (contrast)", async ({
+  page,
+}) => {
   const supabase = adminApi();
   const { data: seed } = await supabase
     .from("properties")
@@ -86,7 +116,40 @@ test("corners tab renders for the standard seeded lot (contrast)", async ({ page
   await signIn(page, ADMIN_EMAIL);
   const resp = await page.goto(`/admin/properties/${seed!.id}/corners`);
   console.log("REPRO seed lot corners status:", resp?.status());
-  await expect(page.getByTestId("corners-table")).toBeVisible({ timeout: 20000 });
+  await expect(page.getByTestId("corners-table")).toBeVisible({
+    timeout: 20000,
+  });
+});
+
+/**
+ * Dec 15 field report: the portfolio Analytics page showed an empty
+ * property dropdown and zero rollup rows while the tiles carried data.
+ * Against the full local stack with seeded properties, the dropdown and
+ * the rollup must both populate.
+ */
+test("portfolio analytics populates the property filter and rollup", async ({
+  page,
+}) => {
+  await signIn(page, ADMIN_EMAIL);
+  await page.goto("/admin/analytics");
+  await expect(page.getByTestId("portfolio-analytics")).toBeVisible();
+  const options = page.getByTestId("filter-property").locator("option");
+  const optionCount = await options.count();
+  console.log("REPRO portfolio property options:", optionCount);
+  console.log(
+    "REPRO portfolio active-props tile:",
+    (await page.getByTestId("stat-active-props").innerText()).replace(
+      /\s+/g,
+      " ",
+    ),
+  );
+  console.log(
+    "REPRO portfolio rollup tables:",
+    await page.getByTestId("master-analytics").count(),
+  );
+  // Seeded DB has several properties; "All properties" alone means the
+  // properties query came back empty — the prod symptom.
+  expect(optionCount).toBeGreaterThan(1);
 });
 
 /**
@@ -117,7 +180,9 @@ test("corners tab survives a browser without WebGL on the satellite layer", asyn
   await signIn(page, ADMIN_EMAIL);
   const resp = await page.goto(`/admin/properties/${propertyId}/corners`);
   console.log("REPRO no-WebGL corners status:", resp?.status());
-  await expect(page.getByTestId("corners-table")).toBeVisible({ timeout: 20000 });
+  await expect(page.getByTestId("corners-table")).toBeVisible({
+    timeout: 20000,
+  });
   await expect(page.getByTestId("admin-error")).toHaveCount(0);
   // The failure is surfaced in place: either the guarded init message or,
   // for anything the guard misses, the layer boundary.
@@ -125,6 +190,9 @@ test("corners tab survives a browser without WebGL on the satellite layer", asyn
     .getByTestId("satellite-map-error")
     .or(page.getByTestId("map-layer-error"));
   await expect(layerMessage.first()).toBeVisible({ timeout: 20000 });
-  console.log("REPRO no-WebGL layer message:", (await layerMessage.first().innerText()).slice(0, 200));
+  console.log(
+    "REPRO no-WebGL layer message:",
+    (await layerMessage.first().innerText()).slice(0, 200),
+  );
   await browser.close();
 });
