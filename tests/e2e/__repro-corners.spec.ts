@@ -186,13 +186,15 @@ test("corners tab survives a browser without WebGL on the satellite layer", asyn
   await expect(page.getByTestId("admin-error")).toHaveCount(0);
   // The failure is surfaced in place: either the guarded init message or,
   // for anything the guard misses, the layer boundary.
-  const layerMessage = page
-    .getByTestId("satellite-map-error")
-    .or(page.getByTestId("map-layer-error"));
-  await expect(layerMessage.first()).toBeVisible({ timeout: 20000 });
+  // Without WebGL the satellite layer degrades to the static-image
+  // fallback with draggable pins (not just an error message).
+  await expect(page.getByTestId("satellite-static-fallback")).toBeVisible({
+    timeout: 20000,
+  });
+  await expect(page.getByTestId("satellite-webgl-note")).toBeVisible();
   console.log(
-    "REPRO no-WebGL layer message:",
-    (await layerMessage.first().innerText()).slice(0, 200),
+    "REPRO no-WebGL fallback pins:",
+    await page.locator('[data-testid^="static-map-corner-"]').count(),
   );
   await browser.close();
 });
