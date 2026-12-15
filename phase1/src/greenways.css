@@ -210,7 +210,10 @@
 /* ==========================================================================
    Tabs
    ========================================================================== */
-.gw .tabs { display: flex; gap: 4px; border-bottom: 1px solid var(--line); overflow-x: auto; }
+/* overflow-y hidden: the tabs' -1px bottom margin otherwise overflows the
+   scroll container by a pixel and desktop browsers draw a vertical
+   scrollbar on the tab row. */
+.gw .tabs { display: flex; gap: 4px; border-bottom: 1px solid var(--line); overflow-x: auto; overflow-y: hidden; }
 .gw .tab { appearance: none; background: none; border: 0; border-bottom: 3px solid transparent; margin-bottom: -1px;
   padding: 12px 14px; font: var(--gw-t-body-m); color: var(--text-2); cursor: pointer; white-space: nowrap; }
 .gw .tab[aria-selected="true"] { color: var(--heading); border-bottom-color: var(--gw-pasture-green); }

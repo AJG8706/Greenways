@@ -275,6 +275,15 @@ export default async function AnalyticsPage({
           <p className="t-small muted">{t("leadsHint")}</p>
           <div className="table-wrap">
             <table data-testid="walk-leads">
+              <thead>
+                <tr>
+                  <th>{t("leadDate")}</th>
+                  <th>{t("leadName")}</th>
+                  <th className="num">{t("leadPhone")}</th>
+                  <th>{t("leadLang")}</th>
+                  <th>{t("leadSource")}</th>
+                </tr>
+              </thead>
               <tbody>
                 {leads!.map((l) => (
                   <tr key={l.id}>
@@ -370,6 +379,16 @@ export default async function AnalyticsPage({
                 corners={heatCorners}
                 heat={heatmap}
               />
+            </section>
+          ) : ringLatLng.length >= 3 ? (
+            // Walks exist but left no position samples (walks predating the
+            // Nov 17 sampling release, or no GPS fix). Say so instead of
+            // silently hiding the section — "why no heatmap?" answers itself.
+            <section className="card stack" style={{ gap: "var(--gw-s-2)" }}>
+              <h3>{t("heatmap")}</h3>
+              <p className="t-small muted" data-testid="heatmap-empty">
+                {t("heatmapEmpty")}
+              </p>
             </section>
           ) : null}
 
