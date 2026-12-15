@@ -5,6 +5,7 @@ import maplibregl from "maplibre-gl";
 import "maplibre-gl/dist/maplibre-gl.css";
 import type { LatLng } from "@/lib/geo/types";
 import type { CornerRow } from "./corners-editor";
+import { StaticSatelliteMap } from "./static-satellite-map";
 
 /**
  * MapLibre GL + Mapbox Satellite tiles (locked stack choice). Rendered only
@@ -27,13 +28,14 @@ export function SatelliteMap({
 }) {
   const containerRef = useRef<HTMLDivElement>(null);
   const [tileError, setTileError] = useState<string | null>(null);
+  const [glFailed, setGlFailed] = useState(false);
   const mapRef = useRef<maplibregl.Map | null>(null);
   const markersRef = useRef<maplibregl.Marker[]>([]);
   const callbacksRef = useRef({ onCornerDragged, onMapClick });
   callbacksRef.current = { onCornerDragged, onMapClick };
 
   useEffect(() => {
-    if (!containerRef.current) return;
+    if (!containerRef.current || glFailed) return;
 
     const ring = corners.map((c) => [c.lng, c.lat] as [number, number]);
     if (ring.length === 0) return;
@@ -74,10 +76,11 @@ export function SatelliteMap({
         fitBoundsOptions: { padding: 48, maxZoom: 18 },
         attributionControl: { compact: true },
       });
-    } catch (e: unknown) {
-      setTileError(
-        `The satellite layer couldn't start in this browser — usually WebGL is unavailable (switched off by a browser or driver update, or chrome://gpu shows it blocked). Use the Drawn or Google layer meanwhile. (${e instanceof Error ? e.message : String(e)})`,
-      );
+    } catch {
+      // No WebGL context (a browser or GPU-driver update can switch it off
+      // machine-wide). Fall back to the static-image satellite layer — same
+      // imagery, pins still drag, just no pan/zoom.
+      setGlFailed(true);
       return;
     }
     mapRef.current = map;
@@ -170,7 +173,28 @@ export function SatelliteMap({
       mapRef.current = null;
     };
     // Rebuild the map when geometry or lock state changes.
-  }, [token, corners, entrance, draggable]);
+  }, [token, corners, entrance, draggable, glFailed]);
+
+  if (glFailed) {
+    return (
+      <div className="stack" style={{ gap: "var(--gw-s-2)" }}>
+        <StaticSatelliteMap
+          token={token}
+          corners={corners}
+          entrance={entrance}
+          draggable={draggable}
+          onCornerDragged={onCornerDragged}
+          onMapClick={onMapClick}
+        />
+        <p className="t-small muted" data-testid="satellite-webgl-note">
+          Interactive satellite needs WebGL, which this browser has switched off
+          (chrome://gpu shows why; a browser restart or graphics-driver update
+          usually restores it). Showing a static satellite image instead — pins
+          still drag, but there&apos;s no pan or zoom.
+        </p>
+      </div>
+    );
+  }
 
   return (
     <div className="relative">
