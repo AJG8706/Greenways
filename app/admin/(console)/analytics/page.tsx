@@ -22,6 +22,9 @@ import { AnalyticsFilters } from "@/components/admin/analytics-filters";
  * answer the same filtered question; a master in the property filter means
  * all of its lots.
  */
+// A report must never serve from a cached render.
+export const dynamic = "force-dynamic";
+
 export default async function PortfolioAnalyticsPage({
   searchParams,
 }: {
@@ -45,18 +48,30 @@ export default async function PortfolioAnalyticsPage({
   const kind = sp.kind === "prospect" || sp.kind === "public" ? sp.kind : null;
   const lang = sp.lang === "en" || sp.lang === "es" ? sp.lang : null;
 
-  const [{ data: properties }, { data: allLinks }, { data: allLeads }] =
-    await Promise.all([
-      supabase.from("properties").select("id, slug, name, parent_id"),
-      supabase.from("walk_links").select("id, kind, property_id, revoked_at"),
-      supabase
-        .from("walk_leads")
-        .select(
-          "id, property_id, session_id, name, phone, locale, source, created_at",
-        )
-        .order("created_at", { ascending: false })
-        .limit(1000),
-    ]);
+  const [propsRes, linksRes, leadsRes] = await Promise.all([
+    supabase.from("properties").select("id, slug, name, parent_id"),
+    supabase.from("walk_links").select("id, kind, property_id, revoked_at"),
+    supabase
+      .from("walk_leads")
+      .select(
+        "id, property_id, session_id, name, phone, locale, source, created_at",
+      )
+      .order("created_at", { ascending: false })
+      .limit(1000),
+  ]);
+  // A silently-failed query renders a convincing but wrong report (an empty
+  // property list reads as "no activity"), so fail loud instead: the admin
+  // error boundary shows the message and Sentry records it.
+  if (propsRes.error) {
+    throw new Error(`properties query failed: ${propsRes.error.message}`);
+  }
+  if (linksRes.error) {
+    throw new Error(`walk_links query failed: ${linksRes.error.message}`);
+  }
+  const properties = propsRes.data;
+  const allLinks = linksRes.data;
+  // walk_leads may not be migrated yet — the leads card just hides.
+  const allLeads = leadsRes.data;
 
   // Property filter: a master stands for all of its lots.
   const childrenOf = new Map<string, string[]>();

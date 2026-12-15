@@ -1,0 +1,39 @@
+# One-off diagnostic for the portfolio Analytics page: RLS policies on the
+# tables it reads, how walk links/sessions/leads attribute to properties
+# (master vs lot), and an RLS-simulated properties select as an
+# authenticated team member. Read-only. Dispatch-only.
+name: diagnose-portfolio
+
+on:
+  workflow_dispatch: {}
+
+jobs:
+  diagnose:
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - name: Query hosted DB
+        env:
+          SUPABASE_ACCESS_TOKEN: ${{ secrets.SUPABASE_ACCESS_TOKEN }}
+        run: |
+          q() {
+            curl -sf -X POST \
+              -H "Authorization: Bearer $SUPABASE_ACCESS_TOKEN" \
+              -H "Content-Type: application/json" \
+              "https://api.supabase.com/v1/projects/pdrvinfahqnskuwqumuu/database/query" \
+              --data "$(python3 -c 'import json,sys; print(json.dumps({"query": sys.argv[1]}))' "$1")"
+          }
+          echo "--- policies on the four tables ---"
+          q "select tablename, policyname, cmd, roles::text, qual from pg_policies where schemaname='public' and tablename in ('properties','walk_links','walk_leads','walk_sessions') order by tablename, policyname" | jq .
+          echo "--- properties count + hierarchy shape (as postgres, no RLS) ---"
+          q "select count(*) total, count(parent_id) lots, count(*) filter (where parent_id is null) top_level from properties" | jq .
+          echo "--- where walk_links sit: master vs lot vs standalone ---"
+          q "select case when exists (select 1 from properties c where c.parent_id = p.id) then 'master' when p.parent_id is not null then 'lot' else 'standalone' end as holder, l.kind, count(*) links from walk_links l join properties p on p.id = l.property_id group by 1,2 order by 1,2" | jq .
+          echo "--- where walk_sessions sit (via their link's property) ---"
+          q "select case when exists (select 1 from properties c where c.parent_id = p.id) then 'master' when p.parent_id is not null then 'lot' else 'standalone' end as holder, count(*) sessions from walk_sessions s join walk_links l on l.id = s.link_id join properties p on p.id = l.property_id group by 1 order by 1" | jq .
+          echo "--- leads: property attribution ---"
+          q "select l.property_id, p.slug, count(*) from walk_leads l left join properties p on p.id = l.property_id group by 1,2 order by 3 desc limit 10" | jq .
+          echo "--- RLS simulation: properties select as an authenticated team member ---"
+          q "do \$\$ begin end \$\$; begin; select 1" >/dev/null 2>&1 || true
+          q "with member as (select user_id from team_users limit 1) select set_config('role','authenticated',true), set_config('request.jwt.claims', json_build_object('sub',(select user_id from member),'role','authenticated')::text, true); " | jq . || true
+          q "begin; select set_config('role','authenticated',true) as role_set, set_config('request.jwt.claims',(select json_build_object('sub',user_id,'role','authenticated')::text from team_users limit 1),true) as claims; select count(*) as visible_properties from properties; rollback;" | jq . || echo "(simulation unsupported by query endpoint)"
