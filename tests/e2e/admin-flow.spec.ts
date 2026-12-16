@@ -28,9 +28,13 @@ test("sign-in never says whether an email is on the team", async ({ page }) => {
   await page.goto("/admin/sign-in");
   await page.getByRole("textbox").fill("stranger@example.com");
   await page.getByRole("button", { name: /sign-in link/i }).click();
-  await expect(page.getByRole("status")).toContainText(/if there's a team account/i);
+  await expect(page.getByRole("status")).toContainText(
+    /if there's a team account/i,
+  );
   const { data: users } = await adminApi().auth.admin.listUsers();
-  expect(users?.users.some((u) => u.email === "stranger@example.com")).toBe(false);
+  expect(users?.users.some((u) => u.email === "stranger@example.com")).toBe(
+    false,
+  );
 });
 
 test("invited admin signs in via magic link", async ({ page }) => {
@@ -84,7 +88,9 @@ test("create property → import KML → corners numbered clockwise from entranc
   await expect(page.getByTestId("import-kml")).toBeDisabled();
 });
 
-test("assemble: KML attached at creation imports corners in the same step", async ({ page }) => {
+test("assemble: KML attached at creation imports corners in the same step", async ({
+  page,
+}) => {
   await signIn(page, ADMIN_EMAIL);
 
   await page.getByTestId("new-property").click();
@@ -92,7 +98,9 @@ test("assemble: KML attached at creation imports corners in the same step", asyn
   await page.getByPlaceholder("Jefferson").fill("Jefferson");
   await page.getByTestId("new-property-kml").setInputFiles(KML_PATH);
   await page.getByTestId("create-property").click();
-  await expect(page.getByTestId("property-title")).toHaveText("E2E Assemble Lot");
+  await expect(page.getByTestId("property-title")).toHaveText(
+    "E2E Assemble Lot",
+  );
 
   // Overview checklist: geometry landed with creation, verify is the next step.
   await expect(page.getByTestId("assembly-checklist")).toBeVisible();
@@ -101,7 +109,9 @@ test("assemble: KML attached at creation imports corners in the same step", asyn
   await expect(page.getByTestId("next-step")).toContainText(/lock/i);
 
   await page.getByTestId("tab-corners").click();
-  await expect(page.getByTestId("corners-table").locator("tbody tr")).toHaveCount(4);
+  await expect(
+    page.getByTestId("corners-table").locator("tbody tr"),
+  ).toHaveCount(4);
 });
 
 test("assemble: a master KML at creation splits into lot properties", async ({
@@ -114,18 +124,26 @@ test("assemble: a master KML at creation splits into lot properties", async ({
   await page.getByRole("textbox").first().fill("E2E Warren Master");
   await page.getByTestId("new-property-kml").setInputFiles(MASTER_KML_PATH);
   await page.getByTestId("create-property").click();
-  await expect(page.getByTestId("property-title")).toHaveText("E2E Warren Master");
+  await expect(page.getByTestId("property-title")).toHaveText(
+    "E2E Warren Master",
+  );
   const masterUrl = page.url();
 
   // Master overview shows the lots table instead of the assembly checklist.
   await expect(page.getByTestId("lots-card")).toBeVisible();
   await expect(page.getByTestId("assembly-checklist")).toHaveCount(0);
-  await expect(page.getByTestId("lots-table").locator("tbody tr")).toHaveCount(10);
+  await expect(page.getByTestId("lots-table").locator("tbody tr")).toHaveCount(
+    10,
+  );
 
   // Reorder: move the first lot down one slot, then Sort by name puts it back
   // (the seeded names carry their lot numbers, and the sort is natural order).
   const firstLotLink = () =>
-    page.getByTestId("lots-table").locator("tbody tr").first().getByRole("link");
+    page
+      .getByTestId("lots-table")
+      .locator("tbody tr")
+      .first()
+      .getByRole("link");
   const firstName = await firstLotLink().innerText();
   await page.locator('[data-testid^="lot-down-"]').first().click();
   await expect(firstLotLink()).not.toHaveText(firstName, { timeout: 15_000 });
@@ -136,14 +154,18 @@ test("assemble: a master KML at creation splits into lot properties", async ({
   // A successful apply reloads the page — the flipped pills are the receipt.
   await page.getByTestId("bulk-sale-select").selectOption("under_contract");
   await page.getByTestId("bulk-apply").click();
-  await expect(page.getByTestId("lots-table").locator("tbody .pill-contract")).toHaveCount(10, {
+  await expect(
+    page.getByTestId("lots-table").locator("tbody .pill-contract"),
+  ).toHaveCount(10, {
     timeout: 15_000,
   });
   const { data: lotRows } = await adminApi()
     .from("properties")
     .select("sale_status")
     .like("slug", "e2e-warren-master-lot-%");
-  expect(lotRows?.map((r) => r.sale_status)).toEqual(Array(10).fill("under_contract"));
+  expect(lotRows?.map((r) => r.sale_status)).toEqual(
+    Array(10).fill("under_contract"),
+  );
 
   // Properties list: masters collapse; lots expand on the chevron.
   await page.goto("/admin/properties");
@@ -158,7 +180,9 @@ test("assemble: a master KML at creation splits into lot properties", async ({
   await page.getByTestId("tab-publish").click();
   await expect(page.getByTestId("master-publish-hint")).toBeVisible();
   await expect(page.getByTestId("qr-image")).toBeVisible();
-  await expect(page.getByTestId("master-publish-tally")).toContainText("0 of 10");
+  await expect(page.getByTestId("master-publish-tally")).toContainText(
+    "0 of 10",
+  );
   await expect(page.getByTestId("publish-all-lots")).toBeDisabled();
   await expect(page.getByTestId("gate-sign-link")).toBeVisible();
 
@@ -174,12 +198,26 @@ test("assemble: a master KML at creation splits into lot properties", async ({
 
   // Master Analytics tab: per-lot rollup, one row per lot + totals.
   await page.getByTestId("tab-analytics").click();
-  await expect(page.getByTestId("master-analytics").locator("tbody tr")).toHaveCount(11);
+  await expect(
+    page.getByTestId("master-analytics").locator("tbody tr"),
+  ).toHaveCount(11);
 
   // The funnel table sits under the rollup: one row per lot, five stages,
   // and the bar column carries its color-keyed label.
-  await expect(page.getByTestId("funnel-table").locator("tbody tr")).toHaveCount(10);
+  await expect(
+    page.getByTestId("funnel-table").locator("tbody tr"),
+  ).toHaveCount(10);
   await expect(page.getByTestId("funnel-bar-label")).toContainText("Opened");
+
+  // Column headers sort: clicking Walks marks the column sorted and keeps
+  // every lot row (plus totals) in the table.
+  await page.getByTestId("sort-rollup-walks").click();
+  await expect(
+    page.locator('[data-testid="master-analytics"] th[aria-sort]'),
+  ).toHaveCount(1);
+  await expect(
+    page.getByTestId("master-analytics").locator("tbody tr"),
+  ).toHaveCount(11);
 
   // Portfolio analytics: the sidebar page rolls every property up with the
   // same tables; the seeded prospect links put at least one row in it.
@@ -220,19 +258,26 @@ test("assemble: a master KML at creation splits into lot properties", async ({
     .first()
     .getByRole("link")
     .click();
-  await expect(page.getByTestId("lot-breadcrumb")).toContainText("E2E Warren Master");
+  await expect(page.getByTestId("lot-breadcrumb")).toContainText(
+    "E2E Warren Master",
+  );
   await expect(page.getByTestId("assembly-checklist")).toBeVisible();
   await page.getByTestId("tab-corners").click();
-  await expect(page.getByTestId("corners-table").locator("tbody tr")).toHaveCount(4);
+  await expect(
+    page.getByTestId("corners-table").locator("tbody tr"),
+  ).toHaveCount(4);
 
   // Duplicate a lot: a fresh DRAFT sibling with the same geometry, corners
   // copied UNLOCKED (the CAD lock step re-runs on the copy), nothing
   // property-scoped (photos, links, publish state) carried over.
   await page.goto(masterUrl);
   await page.locator('[data-testid^="duplicate-"]').first().click();
-  await expect(page.getByTestId("lots-table").locator("tbody tr")).toHaveCount(11, {
-    timeout: 15_000,
-  });
+  await expect(page.getByTestId("lots-table").locator("tbody tr")).toHaveCount(
+    11,
+    {
+      timeout: 15_000,
+    },
+  );
   const { data: copy } = await adminApi()
     .from("properties")
     .select("id, status, es_reviewed, sale_status, corners(locked)")
@@ -252,7 +297,9 @@ test("assemble: a master KML at creation splits into lot properties", async ({
   await page.getByTestId("delete-confirm-input").fill("E2E Warren Master");
   await page.getByTestId("delete-confirm").click();
   await expect(page).toHaveURL(/\/admin\/properties$/);
-  await expect(page.getByTestId("properties-table")).not.toContainText("E2E Warren Master");
+  await expect(page.getByTestId("properties-table")).not.toContainText(
+    "E2E Warren Master",
+  );
   const { data: leftovers } = await adminApi()
     .from("properties")
     .select("id")
@@ -260,7 +307,9 @@ test("assemble: a master KML at creation splits into lot properties", async ({
   expect(leftovers).toEqual([]);
 });
 
-test("photos tab records a property capture (upload twice = replace)", async ({ page }) => {
+test("photos tab records a property capture (upload twice = replace)", async ({
+  page,
+}) => {
   await signIn(page, ADMIN_EMAIL);
   await page.getByRole("link", { name: E2E_PROPERTY }).click();
   await page.getByTestId("tab-photos").click();
@@ -276,7 +325,9 @@ test("photos tab records a property capture (upload twice = replace)", async ({ 
     ),
   };
 
-  await expect(page.getByTestId("photo-state-aerial")).toContainText(/missing/i);
+  await expect(page.getByTestId("photo-state-aerial")).toContainText(
+    /missing/i,
+  );
   await page.getByTestId("photo-input-aerial").setInputFiles(tinyJpeg);
   await expect(page.getByTestId("photo-state-aerial")).toContainText(/ready/i, {
     timeout: 15_000,
@@ -289,7 +340,9 @@ test("photos tab records a property capture (upload twice = replace)", async ({ 
   await expect(page.getByTestId("photo-state-aerial")).toContainText(/ready/i);
 });
 
-test("admin invites a second team member from the Team tab", async ({ page }) => {
+test("admin invites a second team member from the Team tab", async ({
+  page,
+}) => {
   await signIn(page, ADMIN_EMAIL);
   await page.goto("/admin/team");
   await page.getByTestId("invite-email").fill(EDITOR_EMAIL);
@@ -327,15 +380,20 @@ test("invited editor signs in, edits content, and gets the unlock affordance", a
   await expect(page).toHaveURL(/\/admin\/properties/);
 });
 
-test("activity page shows sign-ins and the audit trail (admin only)", async ({ page }) => {
+test("activity page shows sign-ins and the audit trail (admin only)", async ({
+  page,
+}) => {
   await signIn(page, ADMIN_EMAIL);
   await page.getByRole("link", { name: "Activity" }).click();
 
   // Sign-ins land in the trail via /auth/confirm, so this very session shows.
   const signIns = page.getByTestId("sign-ins-card");
-  await expect(signIns).toContainText(new RegExp(ADMIN_EMAIL.split("@")[0]!, "i"), {
-    timeout: 15_000,
-  });
+  await expect(signIns).toContainText(
+    new RegExp(ADMIN_EMAIL.split("@")[0]!, "i"),
+    {
+      timeout: 15_000,
+    },
+  );
   await expect(signIns).toContainText(/last signed in/i);
 
   // Earlier tests locked corners and imported KML — those actions are here,
@@ -346,7 +404,9 @@ test("activity page shows sign-ins and the audit trail (admin only)", async ({ p
   await expect(table).toContainText("Locked a corner");
 });
 
-test("unreviewed Spanish is noted but no longer blocks publish", async ({ page }) => {
+test("unreviewed Spanish is noted but no longer blocks publish", async ({
+  page,
+}) => {
   await signIn(page, ADMIN_EMAIL);
   await page.getByRole("link", { name: new RegExp(E2E_PROPERTY) }).click();
   await page.getByTestId("tab-publish").click();
@@ -386,7 +446,9 @@ test("archiving keeps a sold property's pages while hiding it from the list", as
   await signIn(page, ADMIN_EMAIL);
   await page.getByRole("link", { name: new RegExp(E2E_PROPERTY) }).click();
   await page.getByTestId("archive-property").click();
-  await expect(page.getByTestId("archived-banner")).toBeVisible({ timeout: 15_000 });
+  await expect(page.getByTestId("archived-banner")).toBeVisible({
+    timeout: 15_000,
+  });
 
   // Still fully viewable: analytics renders for the archived property.
   await page.getByTestId("tab-analytics").click();
@@ -394,7 +456,9 @@ test("archiving keeps a sold property's pages while hiding it from the list", as
 
   // Out of the working list, present in the collapsed Archived section.
   await page.goto("/admin/properties");
-  await expect(page.getByTestId("properties-table")).not.toContainText(E2E_PROPERTY);
+  await expect(page.getByTestId("properties-table")).not.toContainText(
+    E2E_PROPERTY,
+  );
   const archived = page.getByTestId("archived-section");
   await expect(archived).toContainText("Archived (1)");
   await archived.locator("summary").click();
@@ -402,8 +466,12 @@ test("archiving keeps a sold property's pages while hiding it from the list", as
 
   // Reversible: unarchive from the banner; the list returns to normal.
   await page.getByTestId("archive-property").click();
-  await expect(page.getByTestId("archived-banner")).toHaveCount(0, { timeout: 15_000 });
+  await expect(page.getByTestId("archived-banner")).toHaveCount(0, {
+    timeout: 15_000,
+  });
   await page.goto("/admin/properties");
-  await expect(page.getByTestId("properties-table")).toContainText(E2E_PROPERTY);
+  await expect(page.getByTestId("properties-table")).toContainText(
+    E2E_PROPERTY,
+  );
   await expect(page.getByTestId("archived-section")).toHaveCount(0);
 });

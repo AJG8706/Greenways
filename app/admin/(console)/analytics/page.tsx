@@ -9,6 +9,7 @@ import {
   type RollupRow,
 } from "@/components/admin/analytics-rollup";
 import { AnalyticsFilters } from "@/components/admin/analytics-filters";
+import { LeadsTable } from "@/components/admin/leads-table";
 
 /**
  * Portfolio analytics: every property's walk numbers in one place — the
@@ -49,7 +50,9 @@ export default async function PortfolioAnalyticsPage({
   const lang = sp.lang === "en" || sp.lang === "es" ? sp.lang : null;
 
   const [propsRes, linksRes, leadsRes] = await Promise.all([
-    supabase.from("properties").select("id, slug, name, parent_id"),
+    supabase
+      .from("properties")
+      .select("id, slug, name, parent_id, archived_at"),
     supabase.from("walk_links").select("id, kind, property_id, revoked_at"),
     supabase
       .from("walk_leads")
@@ -163,6 +166,7 @@ export default async function PortfolioAnalyticsPage({
         id: p.id,
         name: nameOf.get(p.id) ?? p.slug,
         href: `/admin/properties/${p.id}/analytics`,
+        archived: Boolean(p.archived_at),
         agg: aggregateWalks(propSessions, propEvents, propProspects),
         funnel: buildFunnel({
           sessions: propSessions,
@@ -192,6 +196,37 @@ export default async function PortfolioAnalyticsPage({
     (links ?? []).filter((l) => l.kind === "prospect").map((l) => l.id),
   );
   const agg = aggregateWalks(sessions ?? [], events ?? [], allProspects);
+
+  const archivedOf = new Set(
+    (properties ?? []).filter((p) => p.archived_at).map((p) => p.id),
+  );
+
+  const rollupLabels = {
+    sessions: t("sessions"),
+    completion: t("completion"),
+    median: t("median"),
+    colEn: t("colEn"),
+    colEs: t("colEs"),
+    prospect: t("prospect"),
+    totalRow: t("totalRow"),
+    funnel: t("funnel"),
+    funnelHint: t("funnelHint"),
+    fIssued: t("fIssued"),
+    fOpened: t("fOpened"),
+    fStarted: t("fStarted"),
+    fCompleted: t("fCompleted"),
+    fInterested: t("fInterested"),
+    includeArchived: t("includeArchived"),
+  };
+  const leadsLabels = {
+    date: t("leadDate"),
+    name: t("leadName"),
+    phone: t("leadPhone"),
+    property: t("propertyCol"),
+    lang: t("leadLang"),
+    source: t("leadSource"),
+    includeArchived: t("includeArchived"),
+  };
 
   const propertyOptions = [
     ...(properties ?? [])
@@ -284,7 +319,11 @@ export default async function PortfolioAnalyticsPage({
         </div>
       ) : (
         <>
-          <AnalyticsRollup rows={rows} nameCol={t("propertyCol")} />
+          <AnalyticsRollup
+            rows={rows}
+            nameCol={t("propertyCol")}
+            labels={rollupLabels}
+          />
           <p className="t-small muted">{t("noActivity")}</p>
         </>
       )}
@@ -293,53 +332,26 @@ export default async function PortfolioAnalyticsPage({
         <section className="card stack" style={{ gap: "var(--gw-s-2)" }}>
           <h3>{t("leads")}</h3>
           <p className="t-small muted">{t("leadsHint")}</p>
-          <div className="table-wrap">
-            <table data-testid="portfolio-leads">
-              <thead>
-                <tr>
-                  <th>{t("leadDate")}</th>
-                  <th>{t("leadName")}</th>
-                  <th className="num">{t("leadPhone")}</th>
-                  <th>{t("propertyCol")}</th>
-                  <th>{t("leadLang")}</th>
-                  <th>{t("leadSource")}</th>
-                </tr>
-              </thead>
-              <tbody>
-                {(leads ?? []).slice(0, 20).map((l) => (
-                  <tr key={l.id}>
-                    <td className="t-small muted">
-                      {new Date(l.created_at).toLocaleString("en-US", {
-                        month: "short",
-                        day: "numeric",
-                        hour: "numeric",
-                        minute: "2-digit",
-                      })}
-                    </td>
-                    <td className="t-body-m">{l.name ?? "—"}</td>
-                    <td className="num">
-                      {l.phone ? <a href={`tel:${l.phone}`}>{l.phone}</a> : "—"}
-                    </td>
-                    <td className="t-small">
-                      {l.property_id ? (
-                        <a
-                          href={`/admin/properties/${l.property_id}/analytics`}
-                        >
-                          {nameOf.get(l.property_id) ?? "—"}
-                        </a>
-                      ) : (
-                        "—"
-                      )}
-                    </td>
-                    <td className="t-small">{l.locale.toUpperCase()}</td>
-                    <td className="t-small muted">
-                      {l.source === "swipe" ? "Swipe" : "Form"}
-                    </td>
-                  </tr>
-                ))}
-              </tbody>
-            </table>
-          </div>
+          <LeadsTable
+            testId="portfolio-leads"
+            showProperty
+            labels={leadsLabels}
+            rows={(leads ?? []).slice(0, 50).map((l) => ({
+              id: l.id,
+              createdAt: l.created_at,
+              name: l.name,
+              phone: l.phone,
+              propertyName: l.property_id
+                ? (nameOf.get(l.property_id) ?? null)
+                : null,
+              propertyHref: l.property_id
+                ? `/admin/properties/${l.property_id}/analytics`
+                : null,
+              archived: l.property_id ? archivedOf.has(l.property_id) : false,
+              locale: l.locale,
+              source: l.source,
+            }))}
+          />
         </section>
       ) : null}
     </div>

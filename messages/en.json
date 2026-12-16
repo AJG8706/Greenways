@@ -454,7 +454,8 @@
       "leadPhone": "Phone",
       "leadLang": "Language",
       "leadSource": "How they said it",
-      "heatmapEmpty": "No GPS trail yet for these walks. The heatmap draws from position samples recorded during a walk — walks from before position sampling shipped (Nov 17) and walks without a GPS fix leave no trail. It fills in as new walks happen."
+      "heatmapEmpty": "No GPS trail yet for these walks. The heatmap draws from position samples recorded during a walk — walks from before position sampling shipped (Nov 17) and walks without a GPS fix leave no trail. It fills in as new walks happen.",
+      "includeArchived": "Include archived"
     },
     "demo": {
       "title": "Demo & QA",

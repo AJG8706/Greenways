@@ -13,6 +13,7 @@ import {
   type RollupRow,
 } from "@/components/admin/analytics-rollup";
 import { fmtSeconds } from "@/lib/analytics/format";
+import { LeadsTable } from "@/components/admin/leads-table";
 
 /**
  * Walk analytics (plan §3 Phase 5): opened, corners found, hesitation
@@ -25,7 +26,12 @@ import { fmtSeconds } from "@/lib/analytics/format";
 async function MasterRollup({
   lots,
 }: {
-  lots: { id: string; slug: string; name: unknown }[];
+  lots: {
+    id: string;
+    slug: string;
+    name: unknown;
+    archived_at: string | null;
+  }[];
 }) {
   const supabase = await createClient();
   const t = await getTranslations("admin.analytics");
@@ -82,6 +88,7 @@ async function MasterRollup({
       id: lot.id,
       name: i18nText(lot.name as never).en || lot.slug,
       href: `/admin/properties/${lot.id}/analytics`,
+      archived: Boolean(lot.archived_at),
       agg: aggregateWalks(lotSessions, lotEvents, lotProspects),
       funnel: buildFunnel({
         sessions: lotSessions,
@@ -99,7 +106,27 @@ async function MasterRollup({
     <div className="stack" style={{ gap: "var(--gw-s-5)" }}>
       <h2>{t("title")}</h2>
       <p className="t-small muted">{t("perLotHint")}</p>
-      <AnalyticsRollup rows={rows} nameCol={t("lotCol")} />
+      <AnalyticsRollup
+        rows={rows}
+        nameCol={t("lotCol")}
+        labels={{
+          sessions: t("sessions"),
+          completion: t("completion"),
+          median: t("median"),
+          colEn: t("colEn"),
+          colEs: t("colEs"),
+          prospect: t("prospect"),
+          totalRow: t("totalRow"),
+          funnel: t("funnel"),
+          funnelHint: t("funnelHint"),
+          fIssued: t("fIssued"),
+          fOpened: t("fOpened"),
+          fStarted: t("fStarted"),
+          fCompleted: t("fCompleted"),
+          fInterested: t("fInterested"),
+          includeArchived: t("includeArchived"),
+        }}
+      />
     </div>
   );
 }
@@ -123,7 +150,7 @@ export default async function AnalyticsPage({
   // which lots get walked, finished, and in which language.
   const { data: masterLots } = await supabase
     .from("properties")
-    .select("id, slug, name")
+    .select("id, slug, name, archived_at")
     .eq("parent_id", id)
     .order("sort_order")
     .order("created_at");
@@ -273,41 +300,30 @@ export default async function AnalyticsPage({
         <section className="card stack" style={{ gap: "var(--gw-s-2)" }}>
           <h3>{t("leads")}</h3>
           <p className="t-small muted">{t("leadsHint")}</p>
-          <div className="table-wrap">
-            <table data-testid="walk-leads">
-              <thead>
-                <tr>
-                  <th>{t("leadDate")}</th>
-                  <th>{t("leadName")}</th>
-                  <th className="num">{t("leadPhone")}</th>
-                  <th>{t("leadLang")}</th>
-                  <th>{t("leadSource")}</th>
-                </tr>
-              </thead>
-              <tbody>
-                {leads!.map((l) => (
-                  <tr key={l.id}>
-                    <td className="t-small muted">
-                      {new Date(l.created_at).toLocaleString("en-US", {
-                        month: "short",
-                        day: "numeric",
-                        hour: "numeric",
-                        minute: "2-digit",
-                      })}
-                    </td>
-                    <td className="t-body-m">{l.name ?? "—"}</td>
-                    <td className="num">
-                      {l.phone ? <a href={`tel:${l.phone}`}>{l.phone}</a> : "—"}
-                    </td>
-                    <td className="t-small">{l.locale.toUpperCase()}</td>
-                    <td className="t-small muted">
-                      {l.source === "swipe" ? "Swipe" : "Form"}
-                    </td>
-                  </tr>
-                ))}
-              </tbody>
-            </table>
-          </div>
+          <LeadsTable
+            testId="walk-leads"
+            showProperty={false}
+            labels={{
+              date: t("leadDate"),
+              name: t("leadName"),
+              phone: t("leadPhone"),
+              property: t("propertyCol"),
+              lang: t("leadLang"),
+              source: t("leadSource"),
+              includeArchived: t("includeArchived"),
+            }}
+            rows={leads!.map((l) => ({
+              id: l.id,
+              createdAt: l.created_at,
+              name: l.name,
+              phone: l.phone,
+              propertyName: null,
+              propertyHref: null,
+              archived: false,
+              locale: l.locale,
+              source: l.source,
+            }))}
+          />
         </section>
       ) : null}
 
