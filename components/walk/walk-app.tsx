@@ -11,8 +11,16 @@ import { bearingDeg } from "@/lib/geo/bearing";
 import { signedDistanceToPolygon } from "@/lib/geo/polygon";
 import { centroid, distanceFt, makeProjection } from "@/lib/geo/project";
 import type { PointFt } from "@/lib/geo/types";
-import { createArrival, stepArrival, type ArrivalState } from "@/lib/hud/arrival";
-import { createBoundary, stepBoundary, type BoundaryState } from "@/lib/hud/boundary";
+import {
+  createArrival,
+  stepArrival,
+  type ArrivalState,
+} from "@/lib/hud/arrival";
+import {
+  createBoundary,
+  stepBoundary,
+  type BoundaryState,
+} from "@/lib/hud/boundary";
 import {
   createPositionFilter,
   stepPositionFilter,
@@ -20,24 +28,52 @@ import {
 } from "@/lib/hud/filters";
 import { formatFeet, shouldUpdateDistance } from "@/lib/hud/format";
 import { continuousRotation, normalize, stepHeading } from "@/lib/hud/heading";
-import { playArrivalTone, playRetargetTone, unlockAudio, vibrateArrival } from "@/lib/walk/audio";
+import {
+  playArrivalTone,
+  playRetargetTone,
+  unlockAudio,
+  vibrateArrival,
+} from "@/lib/walk/audio";
 import { createWalkLogger, type WalkLogger } from "@/lib/walk/events";
-import { createDemoSource, createSensorSource, type WalkSource } from "@/lib/walk/source";
+import {
+  createDemoSource,
+  createSensorSource,
+  type WalkSource,
+} from "@/lib/walk/source";
 import { hasPreviewMedia, type WalkConfig } from "@/lib/walk/types";
-import { ArrowRing, CornerStrip, DistanceReadout, StatusLine } from "./hud-parts";
-import { ArrivalCard, BoundaryBanner, HelpSheet, PickerSheet, TermsSheet } from "./sheets";
+import {
+  ArrowRing,
+  CornerStrip,
+  DistanceReadout,
+  StatusLine,
+} from "./hud-parts";
+import {
+  ArrivalCard,
+  BoundaryBanner,
+  HelpSheet,
+  PickerSheet,
+  TermsSheet,
+} from "./sheets";
 import { ExitFeedback } from "./exit-feedback";
 import { ShareWalk } from "./share-walk";
 
 // Heavy or later-screen components load on demand so the welcome screen ships
 // (and executes) less JS on a phone — the Lighthouse gate watches this.
-const IntroOverlay = dynamic(() => import("./media").then((m) => m.IntroOverlay), { ssr: false });
-const PreviewSheet = dynamic(() => import("./media").then((m) => m.PreviewSheet), { ssr: false });
+const IntroOverlay = dynamic(
+  () => import("./media").then((m) => m.IntroOverlay),
+  { ssr: false },
+);
+const PreviewSheet = dynamic(
+  () => import("./media").then((m) => m.PreviewSheet),
+  { ssr: false },
+);
 const GoogleMiniMap = dynamic(
   () => import("./google-mini-map").then((m) => m.GoogleMiniMap),
   { ssr: false },
 );
-const MiniMap = dynamic(() => import("./mini-map").then((m) => m.MiniMap), { ssr: false });
+const MiniMap = dynamic(() => import("./mini-map").then((m) => m.MiniMap), {
+  ssr: false,
+});
 const InterestCard = dynamic(
   () => import("./interest-card").then((m) => m.InterestCard),
   { ssr: false },
@@ -46,9 +82,25 @@ const SwipeInterest = dynamic(
   () => import("./swipe-interest").then((m) => m.SwipeInterest),
   { ssr: false },
 );
-const DemoTray = dynamic(() => import("./demo-tray").then((m) => m.DemoTray), { ssr: false });
+const DemoTray = dynamic(() => import("./demo-tray").then((m) => m.DemoTray), {
+  ssr: false,
+});
+const TutorialOverlay = dynamic(
+  () => import("./tutorial-overlay").then((m) => m.TutorialOverlay),
+  { ssr: false },
+);
 
-type Screen = "welcome" | "intro" | "permission" | "denied" | "settings" | "hud" | "done";
+type Screen =
+  | "welcome"
+  | "tutorial"
+  | "intro"
+  | "permission"
+  | "denied"
+  | "settings"
+  | "hud"
+  | "done";
+
+const TUTORIAL_SEEN_KEY = "gw-tutorial-seen";
 
 type Machine = {
   posFilter: PositionFilterState;
@@ -81,7 +133,10 @@ export function WalkApp({ config }: { config: WalkConfig }) {
     const ring = config.corners.map((c) => ({ lat: c.lat, lng: c.lng }));
     const proj = makeProjection(centroid(ring));
     const cornerLocal = new Map(
-      config.corners.map((c) => [c.id, proj.toLocal({ lat: c.lat, lng: c.lng })]),
+      config.corners.map((c) => [
+        c.id,
+        proj.toLocal({ lat: c.lat, lng: c.lng }),
+      ]),
     );
     return {
       proj,
@@ -115,14 +170,21 @@ export function WalkApp({ config }: { config: WalkConfig }) {
   const [view, setView] = useState<"compass" | "map">("compass");
   const [trackedId, setTrackedId] = useState<string | null>(null);
   const [foundIds, setFoundIds] = useState<ReadonlySet<string>>(new Set());
-  const [foundSeconds, setFoundSeconds] = useState<ReadonlyMap<number, number>>(new Map());
-  const [distances, setDistances] = useState<ReadonlyMap<string, number>>(new Map());
+  const [foundSeconds, setFoundSeconds] = useState<ReadonlyMap<number, number>>(
+    new Map(),
+  );
+  const [distances, setDistances] = useState<ReadonlyMap<string, number>>(
+    new Map(),
+  );
   const [distFeet, setDistFeet] = useState<number | null>(null);
   const [rotation, setRotation] = useState(0);
   // Heading for the mini-map's direction wedge: throttled copy of
   // machine.headingDeg, so 60 Hz compass events don't re-render the map.
   const [headingDegState, setHeadingDegState] = useState<number | null>(null);
-  const headingPushRef = useRef<{ t: number; v: number | null }>({ t: 0, v: null });
+  const headingPushRef = useRef<{ t: number; v: number | null }>({
+    t: 0,
+    v: null,
+  });
   const [statusKey, setStatusKey] = useState<string | null>(null);
   const [buyerPoint, setBuyerPoint] = useState<PointFt | null>(null);
   const [arrivalFor, setArrivalFor] = useState<string | null>(null);
@@ -208,7 +270,10 @@ export function WalkApp({ config }: { config: WalkConfig }) {
       }
       return;
     }
-    if (last.v === null || (now - last.t >= 200 && Math.abs(normalize(m.headingDeg - last.v)) >= 2)) {
+    if (
+      last.v === null ||
+      (now - last.t >= 200 && Math.abs(normalize(m.headingDeg - last.v)) >= 2)
+    ) {
       last.t = now;
       last.v = m.headingDeg;
       setHeadingDegState(m.headingDeg);
@@ -217,10 +282,15 @@ export function WalkApp({ config }: { config: WalkConfig }) {
 
   const updateArrow = useCallback(() => {
     const m = machine.current;
-    const target = trackedRef.current ? geo.cornerLocal.get(trackedRef.current) : null;
+    const target = trackedRef.current
+      ? geo.cornerLocal.get(trackedRef.current)
+      : null;
     if (!m.fixLocal || !target || m.headingDeg === null) return;
     const bearing = bearingDeg(m.fixLocal, target);
-    m.rotation = continuousRotation(m.rotation, normalize(bearing - m.headingDeg));
+    m.rotation = continuousRotation(
+      m.rotation,
+      normalize(bearing - m.headingDeg),
+    );
     setRotation(m.rotation);
   }, [geo]);
 
@@ -243,7 +313,14 @@ export function WalkApp({ config }: { config: WalkConfig }) {
   );
 
   const onFix = useCallback(
-    (f: { lat: number; lng: number; accuracyFt: number; timestampMs: number; courseDeg: number | null; speedFtS: number | null }) => {
+    (f: {
+      lat: number;
+      lng: number;
+      accuracyFt: number;
+      timestampMs: number;
+      courseDeg: number | null;
+      speedFtS: number | null;
+    }) => {
       const m = machine.current;
       const now = f.timestampMs;
       const rawLocal = geo.proj.toLocal({ lat: f.lat, lng: f.lng });
@@ -273,6 +350,20 @@ export function WalkApp({ config }: { config: WalkConfig }) {
 
       if (m.startedAtMs === null) m.startedAtMs = Date.now();
 
+      // Compass stall (FM 1504 field report): orientation events can stop
+      // mid-walk — the OS throttles or suspends the sensor — and a frozen
+      // heading walks the buyer in circles. After 2.5 s without a compass
+      // event, fall back to GPS course until events resume (onHeading
+      // clears courseMode on the next real compass event).
+      if (
+        !m.courseMode &&
+        m.lastHeadingAtMs !== null &&
+        Date.now() - m.lastHeadingAtMs > 2500
+      ) {
+        m.courseMode = true;
+        loggerRef.current?.log("compass_stale");
+      }
+
       // Course-mode heading from GPS while moving (§8).
       if (m.courseMode && f.courseDeg !== null) {
         m.headingDeg = stepHeading(m.headingDeg, f.courseDeg);
@@ -296,7 +387,10 @@ export function WalkApp({ config }: { config: WalkConfig }) {
       // Distances to every corner (picker/strip), displayed number rate-limited.
       const nextDistances = new Map<string, number>();
       for (const c of config.corners) {
-        nextDistances.set(c.id, formatFeet(distanceFt(m.fixLocal, geo.cornerLocal.get(c.id)!)));
+        nextDistances.set(
+          c.id,
+          formatFeet(distanceFt(m.fixLocal, geo.cornerLocal.get(c.id)!)),
+        );
       }
       setDistances(nextDistances);
       setBuyerPoint(m.fixLocal);
@@ -304,7 +398,10 @@ export function WalkApp({ config }: { config: WalkConfig }) {
       // Position sample for the admin heatmap: where walkers actually go.
       // Throttled hard (one per 30 s, 200 per session) and rounded to
       // ~4 ft so the telemetry stays light.
-      if (now - (m.lastPosSampleMs ?? 0) >= 30_000 && (m.posSamples ?? 0) < 200) {
+      if (
+        now - (m.lastPosSampleMs ?? 0) >= 30_000 &&
+        (m.posSamples ?? 0) < 200
+      ) {
         m.lastPosSampleMs = now;
         m.posSamples = (m.posSamples ?? 0) + 1;
         const ll = geo.proj.fromLocal(m.fixLocal);
@@ -376,6 +473,11 @@ export function WalkApp({ config }: { config: WalkConfig }) {
   const onHeading = useCallback(
     (deg: number, accuracyDeg: number | null) => {
       const m = machine.current;
+      // Resuming after a stall: the frozen value is seconds old, so snap to
+      // the fresh reading instead of easing from a direction that was never
+      // where the device points.
+      const stale =
+        m.lastHeadingAtMs !== null && Date.now() - m.lastHeadingAtMs > 2500;
       m.lastHeadingAtMs = Date.now();
       m.courseMode = false;
       const wasUnreliable = m.compassUnreliable;
@@ -383,7 +485,9 @@ export function WalkApp({ config }: { config: WalkConfig }) {
       if (m.compassUnreliable && !wasUnreliable) {
         loggerRef.current?.log("compass_unreliable");
       }
-      m.headingDeg = stepHeading(m.headingDeg, normalize(deg));
+      m.headingDeg = stale
+        ? normalize(deg)
+        : stepHeading(m.headingDeg, normalize(deg));
       pushHeading();
       updateArrow();
       updateStatus();
@@ -455,9 +559,7 @@ export function WalkApp({ config }: { config: WalkConfig }) {
     }
   }
 
-  function begin() {
-    // Starting is agreeing — the timestamped event is the receipt (walk terms).
-    loggerRef.current?.log("disclaimer_acknowledged");
+  function proceedToIntro() {
     // Intro flyover on first open (skippable; media never blocks the walk).
     if (config.media.intro) {
       if (config.demo) unlockAudio();
@@ -465,6 +567,27 @@ export function WalkApp({ config }: { config: WalkConfig }) {
       return;
     }
     afterIntro();
+  }
+
+  function begin() {
+    // Starting is agreeing — the timestamped event is the receipt (walk terms).
+    loggerRef.current?.log("disclaimer_acknowledged");
+    // First walk on this device: the how-it-works tutorial (skippable,
+    // narrated, EN/ES). The Start tap is the user gesture that lets the
+    // narration play.
+    let seen = true;
+    try {
+      seen = localStorage.getItem(TUTORIAL_SEEN_KEY) === "1";
+    } catch {
+      // storage unavailable — don't loop the tutorial on every open
+    }
+    if (!seen) {
+      loggerRef.current?.log("tutorial_shown");
+      if (config.demo) unlockAudio();
+      setScreen("tutorial");
+      return;
+    }
+    proceedToIntro();
   }
 
   function allowSensors() {
@@ -476,7 +599,10 @@ export function WalkApp({ config }: { config: WalkConfig }) {
     const doe = DeviceOrientationEvent as RequestableOrientation;
     loggerRef.current?.log("permission_granted");
     if (typeof doe.requestPermission === "function") {
-      void doe.requestPermission().catch(() => undefined).then(() => startSource());
+      void doe
+        .requestPermission()
+        .catch(() => undefined)
+        .then(() => startSource());
     } else {
       startSource();
     }
@@ -486,7 +612,9 @@ export function WalkApp({ config }: { config: WalkConfig }) {
     setArrivalFor(null);
     if (foundRef.current.size >= config.corners.length) {
       const m = machine.current;
-      const seconds = m.startedAtMs ? Math.round((Date.now() - m.startedAtMs) / 1000) : 0;
+      const seconds = m.startedAtMs
+        ? Math.round((Date.now() - m.startedAtMs) / 1000)
+        : 0;
       setTotalSeconds(seconds);
       loggerRef.current?.log("walk_completed", { seconds });
       setScreen("done");
@@ -514,14 +642,19 @@ export function WalkApp({ config }: { config: WalkConfig }) {
     setScreen("hud");
   }
 
-  const propertyName = (locale === "es" ? config.name.es : config.name.en) || config.name.en;
+  const propertyName =
+    (locale === "es" ? config.name.es : config.name.en) || config.name.en;
   const allFound = foundIds.size >= config.corners.length;
 
   return (
     <main
       data-surface="walk"
       className="gw relative mx-auto flex min-h-dvh w-full max-w-md flex-col px-4 pb-4"
-      style={{ background: "var(--bg)", color: "var(--text)", overflowX: "hidden" }}
+      style={{
+        background: "var(--bg)",
+        color: "var(--text)",
+        overflowX: "hidden",
+      }}
     >
       {/* portrait-only prompt (§9) */}
       <div className="rotate-overlay" aria-hidden>
@@ -551,14 +684,21 @@ export function WalkApp({ config }: { config: WalkConfig }) {
             <p className="t-label">{t("welcome.eyebrow")}</p>
             <h1 style={{ font: "var(--gw-t-h1)" }}>{propertyName}</h1>
             {config.acres !== null ? (
-              <p className="t-small muted">{t("common.acres", { n: config.acres })}</p>
+              <p className="t-small muted">
+                {t("common.acres", { n: config.acres })}
+              </p>
             ) : null}
           </div>
           <h2 className="t-display" style={{ color: "var(--heading)" }}>
             {t("welcome.title")}
           </h2>
           <p className="muted">{t("welcome.body")}</p>
-          <Button size="lg" className="btn-block" onClick={begin} data-testid="start-walking">
+          <Button
+            size="lg"
+            className="btn-block"
+            onClick={begin}
+            data-testid="start-walking"
+          >
             {t("welcome.start")}
           </Button>
           {config.master ? (
@@ -604,6 +744,23 @@ export function WalkApp({ config }: { config: WalkConfig }) {
         </section>
       ) : null}
 
+      {screen === "tutorial" ? (
+        <TutorialOverlay
+          locale={locale}
+          onFinish={(skipped) => {
+            try {
+              localStorage.setItem(TUTORIAL_SEEN_KEY, "1");
+            } catch {
+              // storage unavailable — it will show again next time
+            }
+            loggerRef.current?.log(
+              skipped ? "tutorial_skipped" : "tutorial_completed",
+            );
+            proceedToIntro();
+          }}
+        />
+      ) : null}
+
       {screen === "intro" && config.media.intro ? (
         <IntroOverlay
           src={config.media.intro}
@@ -615,7 +772,9 @@ export function WalkApp({ config }: { config: WalkConfig }) {
         />
       ) : null}
 
-      {screen === "permission" || screen === "denied" || screen === "settings" ? (
+      {screen === "permission" ||
+      screen === "denied" ||
+      screen === "settings" ? (
         <section className="flex grow flex-col justify-center gap-5 py-8 text-center">
           <h1>{t("permission.title")}</h1>
           <p className="muted">{t("permission.body")}</p>
@@ -630,8 +789,15 @@ export function WalkApp({ config }: { config: WalkConfig }) {
               {t("permission.openSettings")}
             </div>
           ) : null}
-          <Button size="lg" className="btn-block" onClick={allowSensors} data-testid="allow-sensors">
-            {screen === "permission" ? t("permission.cta") : t("permission.retry")}
+          <Button
+            size="lg"
+            className="btn-block"
+            onClick={allowSensors}
+            data-testid="allow-sensors"
+          >
+            {screen === "permission"
+              ? t("permission.cta")
+              : t("permission.retry")}
           </Button>
         </section>
       ) : null}
@@ -651,13 +817,19 @@ export function WalkApp({ config }: { config: WalkConfig }) {
               </a>
             ) : (
               <span className="hud-chip" data-testid="found-count">
-                {t("hud.foundCount", { found: foundIds.size, total: config.corners.length })}
+                {t("hud.foundCount", {
+                  found: foundIds.size,
+                  total: config.corners.length,
+                })}
               </span>
             )}
             <span className="row" style={{ gap: 8 }}>
               {config.master ? (
                 <span className="hud-chip" data-testid="found-count">
-                  {t("hud.foundCount", { found: foundIds.size, total: config.corners.length })}
+                  {t("hud.foundCount", {
+                    found: foundIds.size,
+                    total: config.corners.length,
+                  })}
                 </span>
               ) : null}
               <button
@@ -685,7 +857,9 @@ export function WalkApp({ config }: { config: WalkConfig }) {
             <span className="t-label">{t("hud.tracking")}</span>
             <br />
             <span className="hud-corner" data-testid="tracked-name">
-              {(locale === "es" ? trackedCorner.name.es : trackedCorner.name.en) ||
+              {(locale === "es"
+                ? trackedCorner.name.es
+                : trackedCorner.name.en) ||
                 t("common.corner", { n: trackedCorner.n })}
             </span>
           </p>
@@ -745,7 +919,13 @@ export function WalkApp({ config }: { config: WalkConfig }) {
               {t("map.lineNote")}
             </p>
           )}
-          <StatusLine statusKey={statusKey === null && foundIds.has(trackedCorner.id) ? "here" : statusKey} />
+          <StatusLine
+            statusKey={
+              statusKey === null && foundIds.has(trackedCorner.id)
+                ? "here"
+                : statusKey
+            }
+          />
 
           <CornerStrip
             corners={config.corners}
@@ -798,7 +978,11 @@ export function WalkApp({ config }: { config: WalkConfig }) {
 
       {screen === "done" ? (
         <section className="flex grow flex-col justify-center gap-5 py-8 text-center">
-          <h1 className="t-display" style={{ color: "var(--heading)" }} data-testid="done-title">
+          <h1
+            className="t-display"
+            style={{ color: "var(--heading)" }}
+            data-testid="done-title"
+          >
             {t("done.title", { n: config.corners.length })}
           </h1>
           <p className="muted">{t("done.body")}</p>
@@ -813,7 +997,12 @@ export function WalkApp({ config }: { config: WalkConfig }) {
                 </li>
               ))}
               <li className="row between t-body-m">
-                <span>{t("hud.foundCount", { found: config.corners.length, total: config.corners.length })}</span>
+                <span>
+                  {t("hud.foundCount", {
+                    found: config.corners.length,
+                    total: config.corners.length,
+                  })}
+                </span>
                 <span className="num">{totalSeconds} s</span>
               </li>
             </ul>
@@ -841,7 +1030,12 @@ export function WalkApp({ config }: { config: WalkConfig }) {
             slug={config.slug}
             getSessionId={() => loggerRef.current?.sessionId() ?? null}
           />
-          <Button size="lg" className="btn-block" onClick={restart} data-testid="walk-again">
+          <Button
+            size="lg"
+            className="btn-block"
+            onClick={restart}
+            data-testid="walk-again"
+          >
             {t("done.again")}
           </Button>
           <ShareWalk
@@ -877,7 +1071,9 @@ export function WalkApp({ config }: { config: WalkConfig }) {
         <ArrivalCard
           corner={config.corners.find((c) => c.id === arrivalFor)!}
           clipUrl={
-            config.media.corners[config.corners.find((c) => c.id === arrivalFor)!.n] ?? null
+            config.media.corners[
+              config.corners.find((c) => c.id === arrivalFor)!.n
+            ] ?? null
           }
           onClipPlay={(n) => loggerRef.current?.log("clip_played", { n })}
           allFound={allFound}

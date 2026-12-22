@@ -1,6 +1,18 @@
 import { expect, test } from "@playwright/test";
 import { adminApi } from "./helpers";
 
+// The first-walk tutorial shows once per device; these tests exercise the
+// media pipeline, so mark it seen up front.
+test.beforeEach(async ({ page }) => {
+  await page.addInitScript(() => {
+    try {
+      localStorage.setItem("gw-tutorial-seen", "1");
+    } catch {
+      // storage unavailable in this context — tutorial may appear
+    }
+  });
+});
+
 /**
  * Phase 5: approved media in the buyer walk. Seeds approved video assets for
  * intro / C1 approach / homesite (guardrail #3: the walk only ever selects
@@ -72,7 +84,9 @@ test.afterAll(async () => {
     .neq("type", "capture");
 });
 
-test("preview-the-walk plays the stitch order, approved chapters only", async ({ page }) => {
+test("preview-the-walk plays the stitch order, approved chapters only", async ({
+  page,
+}) => {
   await page.goto("/walk/broussard-lot-4?demo=clean");
   await expect(page.getByTestId("preview-walk")).toBeVisible();
   await page.getByTestId("preview-walk").click();
@@ -116,10 +130,12 @@ test("intro plays on start, is skippable, and the C1 clip rides the arrival card
   await page.getByTestId("demo-tray-toggle").click();
   for (let i = 0; i < 4; i++) {
     await page.getByTestId("demo-jump").click();
-    await expect(page.getByTestId("arrival-card")).toBeVisible({ timeout: 20000 });
-    const trackedC1 = (await page.getByTestId("arrival-card").textContent())?.includes(
-      "Corner 1",
-    );
+    await expect(page.getByTestId("arrival-card")).toBeVisible({
+      timeout: 20000,
+    });
+    const trackedC1 = (
+      await page.getByTestId("arrival-card").textContent()
+    )?.includes("Corner 1");
     const clipCount = await page.getByTestId("arrival-clip").count();
     if (trackedC1) expect(clipCount).toBe(1);
     await page.getByTestId("arrival-next").click();
