@@ -1,9 +1,5 @@
 import { describe, expect, it } from "vitest";
-import {
-  ARRIVE_HOLD_MS,
-  createArrival,
-  stepArrival,
-} from "@/lib/hud/arrival";
+import { ARRIVE_HOLD_MS, createArrival, stepArrival } from "@/lib/hud/arrival";
 import {
   CLEAR_AFTER_MS,
   createBoundary,
@@ -97,11 +93,23 @@ describe("position filter (HUD spec §3)", () => {
       timestampMs: 0,
     }));
     // Three consecutive far fixes agree with each other: third re-seeds.
-    let r = stepPositionFilter(s, { point: { x: 600, y: 0 }, accuracyFt: 12, timestampMs: 1000 });
+    let r = stepPositionFilter(s, {
+      point: { x: 600, y: 0 },
+      accuracyFt: 12,
+      timestampMs: 1000,
+    });
     expect(r.accepted).toBe(false);
-    r = stepPositionFilter(r.state, { point: { x: 602, y: 1 }, accuracyFt: 12, timestampMs: 2000 });
+    r = stepPositionFilter(r.state, {
+      point: { x: 602, y: 1 },
+      accuracyFt: 12,
+      timestampMs: 2000,
+    });
     expect(r.accepted).toBe(false);
-    r = stepPositionFilter(r.state, { point: { x: 604, y: 2 }, accuracyFt: 12, timestampMs: 3000 });
+    r = stepPositionFilter(r.state, {
+      point: { x: 604, y: 2 },
+      accuracyFt: 12,
+      timestampMs: 3000,
+    });
     expect(r.accepted).toBe(true);
     expect(r.state.fix).toEqual({ x: 604, y: 2 }); // seeded fresh, not smoothed
   });
@@ -119,6 +127,15 @@ describe("heading filter (HUD spec §3)", () => {
     expect(continuousRotation(370, 350)).toBe(350);
     expect(normalize(370)).toBe(10);
   });
+
+  it("converges at double rate when the error is large (stall recovery)", () => {
+    // 120° off (compass stall just ended): 0.5 per event, not 0.25.
+    expect(stepHeading(0, 120)).toBeCloseTo(60, 9);
+    // Once within 60°, back to the smooth rate.
+    expect(stepHeading(60, 120)).toBeCloseTo(75, 9); // 60 + 0.25·60
+    // Large error still takes the short way across the wrap.
+    expect(stepHeading(10, 250)).toBeCloseTo(normalize(10 - 60), 9); // −120 short way
+  });
 });
 
 describe("arrival (HUD spec §4)", () => {
@@ -126,7 +143,11 @@ describe("arrival (HUD spec §4)", () => {
     const s = createArrival();
     let r = stepArrival(s, { filteredDistFt: 18, rawDistFt: 22, nowMs: 0 });
     expect(r.justArrived).toBe(false);
-    r = stepArrival(r.state, { filteredDistFt: 19, rawDistFt: 22, nowMs: 1000 });
+    r = stepArrival(r.state, {
+      filteredDistFt: 19,
+      rawDistFt: 22,
+      nowMs: 1000,
+    });
     expect(r.justArrived).toBe(false);
     r = stepArrival(r.state, {
       filteredDistFt: 17,
@@ -140,9 +161,21 @@ describe("arrival (HUD spec §4)", () => {
   it("resets the hold when the buyer drifts back out", () => {
     const s = createArrival();
     let r = stepArrival(s, { filteredDistFt: 18, rawDistFt: 22, nowMs: 0 });
-    r = stepArrival(r.state, { filteredDistFt: 25, rawDistFt: 30, nowMs: 1500 });
-    r = stepArrival(r.state, { filteredDistFt: 18, rawDistFt: 22, nowMs: 2000 });
-    r = stepArrival(r.state, { filteredDistFt: 18, rawDistFt: 22, nowMs: 3500 });
+    r = stepArrival(r.state, {
+      filteredDistFt: 25,
+      rawDistFt: 30,
+      nowMs: 1500,
+    });
+    r = stepArrival(r.state, {
+      filteredDistFt: 18,
+      rawDistFt: 22,
+      nowMs: 2000,
+    });
+    r = stepArrival(r.state, {
+      filteredDistFt: 18,
+      rawDistFt: 22,
+      nowMs: 3500,
+    });
     expect(r.state.arrived).toBe(false); // only 1.5 s of the new hold elapsed
   });
 
@@ -156,8 +189,16 @@ describe("arrival (HUD spec §4)", () => {
   });
 
   it("hysteresis: found stays found", () => {
-    let r = stepArrival(createArrival(), { filteredDistFt: 5, rawDistFt: 5, nowMs: 0 });
-    r = stepArrival(r.state, { filteredDistFt: 80, rawDistFt: 90, nowMs: 5000 });
+    let r = stepArrival(createArrival(), {
+      filteredDistFt: 5,
+      rawDistFt: 5,
+      nowMs: 0,
+    });
+    r = stepArrival(r.state, {
+      filteredDistFt: 80,
+      rawDistFt: 90,
+      nowMs: 5000,
+    });
     expect(r.state.arrived).toBe(true);
     expect(r.justArrived).toBe(false); // fires once
   });
@@ -168,7 +209,11 @@ describe("boundary warning (HUD spec §7)", () => {
 
   it("warns only after 3 s more than 10 ft outside", () => {
     const s = createBoundary();
-    let r = stepBoundary(s, { signedDistFt: -12, entranceDistFt: far, nowMs: 0 });
+    let r = stepBoundary(s, {
+      signedDistFt: -12,
+      entranceDistFt: far,
+      nowMs: 0,
+    });
     expect(r.state.warning).toBe(false);
     r = stepBoundary(r.state, {
       signedDistFt: -15,
@@ -181,7 +226,11 @@ describe("boundary warning (HUD spec §7)", () => {
   it("ignores shallow excursions (≤ 10 ft outside)", () => {
     let s = createBoundary();
     for (const t of [0, 2000, 4000, 8000]) {
-      const r = stepBoundary(s, { signedDistFt: -8, entranceDistFt: far, nowMs: t });
+      const r = stepBoundary(s, {
+        signedDistFt: -8,
+        entranceDistFt: far,
+        nowMs: t,
+      });
       s = r.state;
       expect(r.state.warning).toBe(false);
     }
@@ -202,10 +251,22 @@ describe("boundary warning (HUD spec §7)", () => {
 
   it("clears after 2 s back inside", () => {
     const s = createBoundary();
-    let r = stepBoundary(s, { signedDistFt: -15, entranceDistFt: far, nowMs: 0 });
-    r = stepBoundary(r.state, { signedDistFt: -15, entranceDistFt: far, nowMs: 3000 });
+    let r = stepBoundary(s, {
+      signedDistFt: -15,
+      entranceDistFt: far,
+      nowMs: 0,
+    });
+    r = stepBoundary(r.state, {
+      signedDistFt: -15,
+      entranceDistFt: far,
+      nowMs: 3000,
+    });
     expect(r.state.warning).toBe(true);
-    r = stepBoundary(r.state, { signedDistFt: 5, entranceDistFt: far, nowMs: 4000 });
+    r = stepBoundary(r.state, {
+      signedDistFt: 5,
+      entranceDistFt: far,
+      nowMs: 4000,
+    });
     expect(r.state.warning).toBe(true); // not yet
     r = stepBoundary(r.state, {
       signedDistFt: 5,
@@ -236,8 +297,16 @@ describe("simulated walker (demo mode)", () => {
     let a = createWalker({ x: 0, y: 0 }, 42);
     let b = createWalker({ x: 0, y: 0 }, 42);
     for (let i = 0; i < 10; i++) {
-      const ra = stepWalker(a, { target, dtMs: 1000, scenario: SCENARIOS.clean! });
-      const rb = stepWalker(b, { target, dtMs: 1000, scenario: SCENARIOS.clean! });
+      const ra = stepWalker(a, {
+        target,
+        dtMs: 1000,
+        scenario: SCENARIOS.clean!,
+      });
+      const rb = stepWalker(b, {
+        target,
+        dtMs: 1000,
+        scenario: SCENARIOS.clean!,
+      });
       a = ra.state;
       b = rb.state;
       expect(ra.fix).toEqual(rb.fix);
@@ -248,7 +317,11 @@ describe("simulated walker (demo mode)", () => {
     const target = { x: 0, y: 100 };
     let s = createWalker({ x: 0, y: 0 }, 7);
     for (let i = 0; i < 30; i++) {
-      s = stepWalker(s, { target, dtMs: 1000, scenario: SCENARIOS.clean! }).state;
+      s = stepWalker(s, {
+        target,
+        dtMs: 1000,
+        scenario: SCENARIOS.clean!,
+      }).state;
     }
     expect(distanceFt(s.truePos, target)).toBeLessThan(0.001); // clamped at target
   });
@@ -256,10 +329,18 @@ describe("simulated walker (demo mode)", () => {
   it("reports compass error until calibrated", () => {
     const target = { x: 0, y: 100 }; // due north → course 0°
     let s = createWalker({ x: 0, y: 0 }, 7);
-    const before = stepWalker(s, { target, dtMs: 1000, scenario: SCENARIOS.compass! });
+    const before = stepWalker(s, {
+      target,
+      dtMs: 1000,
+      scenario: SCENARIOS.compass!,
+    });
     expect(before.headingDeg).toBeCloseTo(30, 9);
     s = calibrateWalker(before.state);
-    const after = stepWalker(s, { target, dtMs: 1000, scenario: SCENARIOS.compass! });
+    const after = stepWalker(s, {
+      target,
+      dtMs: 1000,
+      scenario: SCENARIOS.compass!,
+    });
     expect(after.headingDeg).toBeCloseTo(0, 9);
   });
 
@@ -289,7 +370,11 @@ describe("simulated walker (demo mode)", () => {
     });
     expect(r.state.truePos.y).toBeLessThan(0);
     const yAfterFirst = r.state.truePos.y;
-    r = stepWalker(r.state, { target, dtMs: 1000, scenario: SCENARIOS.boundary! });
+    r = stepWalker(r.state, {
+      target,
+      dtMs: 1000,
+      scenario: SCENARIOS.boundary!,
+    });
     expect(r.state.truePos.y).toBeLessThan(yAfterFirst); // still southbound
     expect(r.state.wanderBearingDeg).not.toBeNull();
   });

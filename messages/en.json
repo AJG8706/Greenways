@@ -541,5 +541,12 @@
   "map": {
     "lineNote": "Lines connect the corner stakes directly — the actual boundary between corners may curve.",
     "recenter": "Recenter"
+  },
+  "tutorial": {
+    "title": "How your walk works",
+    "step1": "Follow the big arrow — it points to the next corner and counts down the feet as you walk.",
+    "step2": "Stakes mark the exact corner. When you arrive you’ll hear a ding, and the arrow turns to the next corner.",
+    "step3": "After the last corner, tell us what you thought of the land — or walk it again.",
+    "skip": "Skip tutorial"
   }
 }

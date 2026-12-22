@@ -1,6 +1,19 @@
 import { expect, test, type Page } from "@playwright/test";
 import { ADMIN_EMAIL, adminApi, signIn } from "./helpers";
 
+// The first-walk tutorial shows once per device; these tests exercise the
+// walk itself, so mark it seen up front (the dedicated tutorial test below
+// clears the flag before starting).
+test.beforeEach(async ({ page }) => {
+  await page.addInitScript(() => {
+    try {
+      localStorage.setItem("gw-tutorial-seen", "1");
+    } catch {
+      // storage unavailable in this context — tutorial may appear
+    }
+  });
+});
+
 /**
  * Simulated-walk E2E (Gate 3 acceptance: demo mode plays a full walk).
  * Uses the seeded broussard-lot-4 property, published by the local seed;
@@ -30,7 +43,9 @@ async function completeWalk(page: Page) {
   let sawDefaultPin = false;
   for (let i = 0; i < 4; i++) {
     await page.getByTestId("demo-jump").click();
-    await expect(page.getByTestId("arrival-card")).toBeVisible({ timeout: 20000 });
+    await expect(page.getByTestId("arrival-card")).toBeVisible({
+      timeout: 20000,
+    });
     // Interest is offered before the walk is finished, at every arrival.
     if (i === 0) await expect(page.getByTestId("interest-open")).toBeVisible();
     sawDefaultPin =
@@ -46,7 +61,9 @@ async function completeWalk(page: Page) {
   await expect(page.getByTestId("done-title")).toBeVisible();
 }
 
-test("demo walk finds all four corners to completion (desktop)", async ({ page }) => {
+test("demo walk finds all four corners to completion (desktop)", async ({
+  page,
+}) => {
   await completeWalk(page);
 
   // One-tap exit feedback: "Not for me" asks one optional follow-up, a
@@ -63,7 +80,9 @@ test("demo walk finds all four corners to completion (desktop)", async ({ page }
   // the submit lands in walk_leads via the service-role API route.
   await page.getByTestId("interest-phone").fill("409-555-0137");
   await page.getByTestId("interest-send").click();
-  await expect(page.getByTestId("interest-sent")).toBeVisible({ timeout: 15000 });
+  await expect(page.getByTestId("interest-sent")).toBeVisible({
+    timeout: 15000,
+  });
 });
 
 test("demo walk completes on a phone viewport", async ({ page }) => {
@@ -108,7 +127,9 @@ test("walk terms: sheet opens from the welcome line; Start records agreement", a
   }).toPass({ timeout: 15_000 });
 });
 
-test("map mode shows the lot line, pins and distance badge", async ({ page }) => {
+test("map mode shows the lot line, pins and distance badge", async ({
+  page,
+}) => {
   await page.goto("/walk/broussard-lot-4?demo=clean");
   await page.getByTestId("start-walking").click();
   await expect(page.getByTestId("hud-arrow")).toBeVisible();
@@ -135,10 +156,15 @@ test("corner picker re-targets the arrow", async ({ page }) => {
   await expect(page.getByTestId("picker-sheet")).toBeVisible();
   await page.getByTestId("pick-c3").click();
   await expect(page.getByTestId("picker-sheet")).toHaveCount(0);
-  await expect(page.getByTestId("strip-c3")).toHaveAttribute("aria-pressed", "true");
+  await expect(page.getByTestId("strip-c3")).toHaveAttribute(
+    "aria-pressed",
+    "true",
+  );
 });
 
-test("boundary scenario raises the warning banner, which is dismissible", async ({ page }) => {
+test("boundary scenario raises the warning banner, which is dismissible", async ({
+  page,
+}) => {
   test.slow(); // real-time 1 Hz walker: the excursion takes ~30 s of wall clock
   await page.goto("/walk/broussard-lot-4?demo=boundary");
   await page.getByTestId("start-walking").click();
@@ -150,27 +176,41 @@ test("boundary scenario raises the warning banner, which is dismissible", async 
   await page.getByTestId("demo-outside").click();
   await page.waitForTimeout(3000);
   await page.getByTestId("demo-outside").click();
-  await expect(page.getByTestId("boundary-banner")).toBeVisible({ timeout: 45000 });
+  await expect(page.getByTestId("boundary-banner")).toBeVisible({
+    timeout: 45000,
+  });
   // Dismiss if it hasn't already cleared itself on re-entry.
   await page
     .getByTestId("boundary-banner")
     .getByRole("button")
     .click()
     .catch(() => undefined);
-  await expect(page.getByTestId("boundary-banner")).toHaveCount(0, { timeout: 15000 });
+  await expect(page.getByTestId("boundary-banner")).toHaveCount(0, {
+    timeout: 15000,
+  });
 });
 
-test("the walk is fully bilingual via the cookie locale", async ({ page, context }) => {
+test("the walk is fully bilingual via the cookie locale", async ({
+  page,
+  context,
+}) => {
   await context.addCookies([
     { name: "NEXT_LOCALE", value: "es", url: "http://localhost:3000" },
   ]);
   await page.goto("/walk/broussard-lot-4?demo=clean");
-  await expect(page.getByText("Camine el terreno. Encuentre cada esquina.")).toBeVisible();
+  await expect(
+    page.getByText("Camine el terreno. Encuentre cada esquina."),
+  ).toBeVisible();
   await page.getByTestId("start-walking").click();
-  await expect(page.getByText("Buscando", { exact: false })).toBeVisible({ timeout: 10000 });
+  await expect(page.getByText("Buscando", { exact: false })).toBeVisible({
+    timeout: 10000,
+  });
 });
 
-test("PWA assets serve: manifest and service worker", async ({ page, request }) => {
+test("PWA assets serve: manifest and service worker", async ({
+  page,
+  request,
+}) => {
   const manifest = await request.get("/manifest.webmanifest");
   expect(manifest.ok()).toBeTruthy();
   const json = (await manifest.json()) as { name?: string; icons?: unknown[] };
@@ -217,7 +257,9 @@ test("a property with demo mode off ignores ?demo= and asks for real GPS", async
  * unpublished walk resolves to nothing, and the exact same URL serves once
  * a team member's session cookie is present.
  */
-test("a draft walk is team-only: anonymous 404, signed-in team 200", async ({ page }) => {
+test("a draft walk is team-only: anonymous 404, signed-in team 200", async ({
+  page,
+}) => {
   const supabase = adminApi();
   const SLUG = "e2e-draft-gate";
   await supabase.from("properties").delete().eq("slug", SLUG);
@@ -250,4 +292,21 @@ test("a draft walk is team-only: anonymous 404, signed-in team 200", async ({ pa
   expect(team.status()).toBe(200);
 
   await supabase.from("properties").delete().eq("slug", SLUG);
+});
+
+test("first walk shows the tutorial once, skippable", async ({ page }) => {
+  await page.goto("/walk/broussard-lot-4?demo=clean");
+  // Clear the seen flag this file's beforeEach set: this is the first walk.
+  await page.evaluate(() => localStorage.removeItem("gw-tutorial-seen"));
+  await page.getByTestId("start-walking").click();
+  await expect(page.getByTestId("tutorial-overlay")).toBeVisible();
+  await expect(page.getByTestId("tutorial-step-1")).toBeVisible();
+  await page.getByTestId("tutorial-skip").click();
+  await expect(page.getByTestId("hud-arrow")).toBeVisible();
+
+  // Second start on the same device: straight past the tutorial.
+  await page.goto("/walk/broussard-lot-4?demo=clean");
+  await page.getByTestId("start-walking").click();
+  await expect(page.getByTestId("hud-arrow")).toBeVisible();
+  await expect(page.getByTestId("tutorial-overlay")).toHaveCount(0);
 });
